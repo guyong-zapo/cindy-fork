@@ -203,6 +203,33 @@ it('passes the original caller signal, skips Desktop agent probe, and invalidate
   expect(f.state.loads).toBe(0);
 });
 
+it('generates a readable local key after listing without an agent and keeps explicit loading blocked', async () => {
+  const f = makeFixture();
+  f.state.agentAvailable = false;
+  await expect(f.run(f.event, listEntry, [], f.caller)).resolves.toMatchObject({ agentAvailable: false, keys: [] });
+
+  const privateKeyPath = path.join(f.directory, 'offline');
+  const pubkeyPath = privateKeyPath + '.pub';
+  await expect(f.run(f.event, generateEntry, [{ name: 'offline' }], f.caller)).resolves.toMatchObject({
+    result: { privateKeyPath, pubkeyPath },
+    agentLoaded: false,
+    agentFailureReason: 'agent_unavailable',
+  });
+  expect(f.state.phases).toEqual(['offer', 'begin', 'settle']);
+  expect(f.state.writes).toBe(1);
+  expect(f.state.loads).toBe(0);
+
+  await expect(f.run(f.event, listEntry, [], f.caller)).resolves.toMatchObject({
+    agentAvailable: false, keys: [{ pubkeyPath, inAgent: false }],
+  });
+  await expect(f.run(f.event, readPubkeyEntry, [{ pubkeyPath }], f.caller))
+    .resolves.toEqual({ content: 'ssh-ed25519 AAAA generated' });
+  await expect(f.run(f.event, loadEntry, [{ privateKeyPath }], f.caller))
+    .rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  expect(f.state.phases).toEqual(['offer', 'begin', 'settle', 'offer', 'settle']);
+  expect(f.state.loads).toBe(0);
+});
+
 it('allows list-local-keys without an agent, then recovers via generate or refresh once an agent starts', async () => {
   const f = makeFixture();
   const key = f.writeKey('id_ed25519');
