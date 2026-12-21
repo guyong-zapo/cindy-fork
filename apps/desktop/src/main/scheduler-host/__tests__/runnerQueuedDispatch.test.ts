@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { scheduleFailureMessageKey } from '@cindy/maker-shared/schedule-model';
+import { createIpcError } from '../../../shared/ipc-errors';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { createBetterSqliteDatabase } from '../../localDb/betterSqliteFactory';
 import { loadSqliteVec } from '../../localDb/__tests__/sqliteVecTestUtils';
@@ -1445,6 +1447,32 @@ describe('MakerScheduleRunner queued dispatch (busy bound session)', () => {
     expect(latestNotifiedRun(notifier)).toMatchObject({ status: 'failed', errorMsg: expect.stringContaining('model turned off') });
     expect(ctx.onTurnActive).not.toHaveBeenCalled();
     expect(h.session.setModel).not.toHaveBeenCalled();
+  });
+
+  it.each(['before queueing', 'while queued'])('preserves the retry hint for an unconfirmed engine catalog %s', async when => {
+    const h = createSessionHarness(async () => ({ accepted: true }));
+    Object.assign(h.session, { agentKind: 'acp', model: 'plugin-model' });
+    mocks.getSessionRowSnapshot.mockResolvedValue({
+      status: 'active', agentKind: 'acp', userSendAt: null, providerId: 'acp-plugin:test:engine',
+    });
+    const queue = createQueueHarness({ busy: false });
+    const unavailable = () => { throw createIpcError('MODEL_CATALOG_UNCONFIRMED', 'Checking models'); };
+    const admitPluginEngine = vi.fn(when === 'before queueing' ? unavailable : () => ({ model: 'plugin-model', effort: '' }));
+    const { runner, notifier } = createRunnerHarness(h.session, queue.deps, { metaModel: 'plugin-model', admitPluginEngine });
+    const ctx = createFireContext();
+    const failure = expect(runner.fire(heartbeatSchedule(), ctx)).rejects.toThrow('MODEL_CATALOG_UNCONFIRMED');
+    if (when === 'while queued') {
+      await vi.waitFor(() => expect(queue.enqueueCalls).toHaveLength(1));
+      Object.assign(h.session, { model: '' });
+      admitPluginEngine.mockImplementation(unavailable);
+      await queue.accept();
+      expect(admitPluginEngine).toHaveBeenLastCalledWith(expect.objectContaining({ model: '' }));
+    }
+    await failure;
+    const run = latestNotifiedRun(notifier);
+    expect(scheduleFailureMessageKey({ ...run, runId: run.id })).toBe('modelCatalogUnconfirmed');
+    expect(ctx.onTurnActive).not.toHaveBeenCalled();
+    expect(h.session.send).not.toHaveBeenCalled();
   });
 
   it('refuses a linked plugin-engine task when the automation has a legacy model-only override', async () => {

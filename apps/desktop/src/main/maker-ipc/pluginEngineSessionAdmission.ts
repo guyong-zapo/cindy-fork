@@ -11,6 +11,7 @@ import { isXaiSubscriptionProviderId } from '../maker-host/subscription-account-
 import type { SessionOpenBody } from '../localDb/sessionOpening.js';
 import { SessionModelUnavailableError } from './sessionExecutionSelection.js';
 import { isProviderShareAgentDeviceId } from '../../shared/providerShare.js';
+import { isIpcError } from '../../shared/ipc-errors.js';
 import { throwIpcError } from '../utils/ipcValidate.js';
 import {
   PLUGIN_ENGINE_DEFAULT_MODEL,
@@ -202,10 +203,32 @@ export async function admitRemotePluginEngineSwitchTarget(
   return admitPluginEngineSwitchTarget(target, engines);
 }
 
+export async function admitLocalScheduledPluginEngineTarget(
+  target: Parameters<typeof admitPluginEngineSwitchTarget>[0],
+  deps: {
+    listEngines(): readonly PluginEngineView[];
+    readHostModelAccess(): ModelDisableOverrides;
+    readDisabledModels(key: string): readonly string[] | undefined;
+    waitForCatalog(): Promise<void>;
+  },
+): Promise<PluginEngineSwitchTarget> {
+  const admit = () => admitPluginEngineSwitchTarget(
+    target, deps.listEngines(), deps.readHostModelAccess(), deps.readDisabledModels,
+  );
+  try {
+    return admit();
+  } catch (error) {
+    if (!target.model.trim() || !isIpcError(error) || error.code !== 'MODEL_CATALOG_UNCONFIRMED') throw error;
+  }
+  await deps.waitForCatalog();
+  return admit();
+}
+
 export function admitPluginEngineSwitchTarget(
   target: { providerId: string | null | undefined; model: string; effort?: unknown; permissionMode?: string | null },
   engines: readonly PluginEngineView[],
   hostModelAccess?: ModelDisableOverrides,
+  readDisabledModels?: (key: string) => readonly string[] | undefined,
 ): PluginEngineSwitchTarget {
   const key = pluginEngineKeyFromProviderId(target.providerId);
   if (!key) throw new Error('缺少插件引擎标识。请重新选择插件引擎。');
@@ -243,6 +266,13 @@ export function admitPluginEngineSwitchTarget(
   if (engine.disabledModels?.some((item) => item.id === model)) throw new SessionModelUnavailableError(pluginEngineModelOffMessage(engine.name));
   if (engine.defaultModelAllowed === false
     && (model === PLUGIN_ENGINE_DEFAULT_MODEL || !engine.models.some((item) => item.id === model))) {
+    if (readDisabledModels && (!target.model.trim()
+      || (model !== PLUGIN_ENGINE_DEFAULT_MODEL && !engine.models.length && !engine.disabledModels?.length))) {
+      if (model !== PLUGIN_ENGINE_DEFAULT_MODEL && isPluginEngineModelDisabled(model, readDisabledModels(key))) {
+        throw new SessionModelUnavailableError(pluginEngineModelOffMessage(engine.name));
+      }
+      throwIpcError('MODEL_CATALOG_UNCONFIRMED', 'The model list could not be confirmed. The saved model selection has been kept.');
+    }
     throw new SessionModelUnavailableError(`${engine.name} 当前没有开放这个模型。请重新选择模型。`);
   }
   const offered = engine.models.find((item) => item.id === model)?.efforts ?? [];

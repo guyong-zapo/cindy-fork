@@ -1,4 +1,5 @@
 import { projectForNewTask } from '../mcp-integrations/projectManagementCore.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   commitDesktopBoundScheduleModelGroupDecision,
   modelGroupSessionStart,
@@ -59,8 +60,8 @@ import { withoutScheduleReplyOrigin } from './replyOrigin';
 import { scheduledReplyRequest, shouldSendScheduleOwnerNotification } from './replyOrigin.desktop';
 import { runOutsideDeviceLinkInvokeContext } from '../device-link/invoke-context.js';
 import { runOutsideTaskActionContext } from '../maker-ipc/taskActionAuthorization.js';
-import { listPluginEngineViews } from '../maker-ipc/pluginEnginesIpc.js';
-import { admitPluginEngineSwitchTarget } from '../maker-ipc/pluginEngineSessionAdmission.js';
+import { listPluginEngineViews, pluginEngineSettingsOf } from '../maker-ipc/pluginEnginesIpc.js';
+import { admitLocalScheduledPluginEngineTarget, admitPluginEngineSwitchTarget } from '../maker-ipc/pluginEngineSessionAdmission.js';
 import { readModelDisableOverrides } from '../maker-host/model-disable-store.js';
 import { MakerScheduleRunner } from './runner.desktop';
 import { captureScheduledOwnerGuard } from '../maker-ipc/scheduledSessionBootstrap.js';
@@ -219,7 +220,16 @@ const desktop = createSchedulerHost<StartSchedulerDeps>({
         if (deviceId) {
           return admitPluginEngineSwitchTarget(target, await readRemotePluginEngines(deviceId));
         }
-        return admitPluginEngineSwitchTarget(target, listPluginEngineViews(), readModelDisableOverrides());
+        return admitLocalScheduledPluginEngineTarget(target, {
+          listEngines: listPluginEngineViews,
+          readHostModelAccess: readModelDisableOverrides,
+          readDisabledModels: key => pluginEngineSettingsOf({ key }).disabledModels,
+          waitForCatalog: async () => {
+            const assertOwner = captureScheduledOwnerGuard();
+            await delay(1_000);
+            assertOwner();
+          },
+        });
       },
       schedulerQueue: {
         getLastUserActionAt: getSessionLastUserActionAt,

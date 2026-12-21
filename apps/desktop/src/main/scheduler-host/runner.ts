@@ -8,6 +8,7 @@ import { primaryHostTargetIsRemote, skipPrimaryHostRun } from './pluginAutomatio
 import { ChannelReplyUnavailableError, type ChannelReplyRequest } from '../maker-ipc/channelReplyRequest';
 import { projectForScheduledTask, type ScheduleProjectLookup } from './scheduleProject.js';
 import { throwIpcError } from '../utils/ipcValidate';
+import { isIpcError } from '../../shared/ipc-errors';
 import { beginScheduledGroupOutput, beginQuietScheduledOutput, hidesScheduledTranscript, hasVisibleScheduledOutput, isQuietScheduledOutput, revealScheduledOutput } from './silent-output.js';
 import { untrustedJsonBlock } from '../../shared/untrustedPrompt.js';
 import { routineInstructionFromPrompt } from '../../shared/botAutonomy.js';
@@ -418,6 +419,11 @@ export interface MakerScheduleRunnerDeps {
 
 class QueuedRouteDisabledError extends Error {}
 
+function pluginEngineRouteError(error: unknown): Error {
+  if (isIpcError(error) && error.code === 'MODEL_CATALOG_UNCONFIRMED') return error;
+  return new Error(`schedule route unavailable: ${error instanceof Error ? error.message : String(error)}`);
+}
+
 export class ScheduledFireDeferredError extends Error {}
 class ScheduledBillingWaitError extends QueuedRouteDisabledError {
   constructor(readonly providerId: string, message: string) { super(message); }
@@ -792,7 +798,7 @@ export class MakerScheduleRunner implements ScheduleRunner {
         ...(resolvedDeviceId ? { agentDeviceId: resolvedDeviceId } : {}),
       });
     } catch (error) {
-      throw new Error(`schedule route unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      throw pluginEngineRouteError(error);
     }
   }
 
@@ -812,13 +818,13 @@ export class MakerScheduleRunner implements ScheduleRunner {
       const admitted = await this.deps.admitPluginEngine({
         ...(route.permissionMode ? { permissionMode: route.permissionMode } : {}),
         providerId: route.providerId,
-        model: route.model?.trim() || 'default',
+        model: route.model?.trim() ?? 'default',
         effort: route.effort ?? null,
         ...(deviceId ? { agentDeviceId: deviceId } : {}),
       });
       return admitted.permissionMode;
     } catch (error) {
-      throw new Error(`schedule route unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      throw pluginEngineRouteError(error);
     }
   }
 

@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { providerShareGuestPeer, sharedTaskGuestPeer } from '@cindy/device-link';
 import type { PluginHarness } from '../../cindy-brain/pluginHarnesses.js';
 import type { SessionOpenBody } from '../../localDb/sessionOpening.js';
 import {
   admitDispatchedPluginEngineTarget,
+  admitLocalScheduledPluginEngineTarget,
   admitPluginEngineSession as admitWith,
   admitPluginEngineSwitchTarget,
   admitRemotePluginEngineSwitchTarget,
@@ -207,6 +208,80 @@ describe('switching an existing task onto a plugin engine', () => {
   });
   const target = (extra: Partial<Parameters<typeof admitPluginEngineSwitchTarget>[0]> = {}) => ({
     providerId: 'acp-plugin:_ns__local__dsh-acp:dsh', model: 'deepseek-v4', ...extra,
+  });
+
+  describe('local scheduled model checks', () => {
+    const cold = { ...view({ state: 'available' }), models: [], defaultModelAllowed: false };
+    const ready = { ...cold, models };
+
+    function fixture(initial: PluginEngineView, refreshed = initial) {
+      const listEngines = vi.fn(() => [refreshed]).mockReturnValueOnce([initial]);
+      const waitForCatalog = vi.fn(async () => {});
+      const readDisabledModels = vi.fn(() => ['other-model']);
+      const readHostModelAccess = () => ({});
+      return { listEngines, waitForCatalog, readDisabledModels, readHostModelAccess };
+    }
+
+    it('rechecks an empty catalog once and keeps the scheduled model and effort', async () => {
+      const deps = fixture(cold, ready);
+      await expect(admitLocalScheduledPluginEngineTarget(target({ effort: 'high' }), deps))
+        .resolves.toMatchObject({ model: 'deepseek-v4', effort: 'high' });
+      expect(deps.waitForCatalog).toHaveBeenCalledTimes(1);
+      expect(deps.listEngines).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps dispatch blocked and asks to retry when no catalog arrives', async () => {
+      const deps = fixture(cold);
+      await expect(admitLocalScheduledPluginEngineTarget(target(), deps))
+        .rejects.toMatchObject({ code: 'MODEL_CATALOG_UNCONFIRMED' });
+      expect(deps.waitForCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not mistake an unknown live model for an explicitly requested default', async () => {
+      const deps = fixture(ready);
+      await expect(admitLocalScheduledPluginEngineTarget(target({ model: '' }), deps))
+        .rejects.toMatchObject({ code: 'MODEL_CATALOG_UNCONFIRMED' });
+      expect(deps.waitForCatalog).not.toHaveBeenCalled();
+    });
+
+    it('checks account-specific disabled settings even before the catalog arrives', async () => {
+      const engine = { ...cold, key: cold.key + '~abcd1234', providerId: cold.providerId + '~abcd1234' };
+      const deps = fixture(engine);
+      deps.readDisabledModels.mockReturnValue(['deepseek-v4']);
+      await expect(admitLocalScheduledPluginEngineTarget(target({ providerId: engine.providerId }), deps))
+        .rejects.toThrow('这个模型已在');
+      expect(deps.readDisabledModels).toHaveBeenCalledWith(engine.key);
+      expect(deps.waitForCatalog).not.toHaveBeenCalled();
+    });
+
+    it('honors a suspension during the wait instead of admitting the recovered model', async () => {
+      const deps = fixture(cold, { ...ready, suspended: true });
+      await expect(admitLocalScheduledPluginEngineTarget(target(), deps)).rejects.toThrow('中停用');
+    });
+
+    it('rechecks disabled settings even if the refreshed catalog is still empty', async () => {
+      const deps = fixture(cold);
+      deps.readDisabledModels.mockReturnValueOnce(['other-model']).mockReturnValue(['deepseek-v4']);
+      await expect(admitLocalScheduledPluginEngineTarget(target(), deps)).rejects.toThrow('这个模型已在');
+      expect(deps.waitForCatalog).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops before reading another account’s catalog when the owner changes', async () => {
+      const deps = fixture(cold, ready);
+      deps.waitForCatalog.mockRejectedValue(new Error('owner changed'));
+      await expect(admitLocalScheduledPluginEngineTarget(target(), deps)).rejects.toThrow('owner changed');
+      expect(deps.listEngines).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [ready, 'missing'],
+      [cold, 'default'],
+      [{ ...cold, disabledModels: models }, 'missing'],
+    ] as const)('does not wait for a known rejection (%s, %s)', async (engine, model) => {
+      const deps = fixture(engine);
+      await expect(admitLocalScheduledPluginEngineTarget(target({ model }), deps)).rejects.toThrow('当前没有开放这个模型');
+      expect(deps.waitForCatalog).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps an offered mode, else the mode a new task on the engine starts in', () => {
