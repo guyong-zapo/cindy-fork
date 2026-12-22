@@ -32,7 +32,12 @@ export interface SessionAutoTitleDeps {
     synthesizedPlaceholder?: string,
   ) => Promise<OverwritableAutoTitleTarget | null>;
   generateTitle: (message: string, agentKind: AgentKind | null, sessionId?: string) => Promise<string | null>;
-  persistTitle: (sessionId: string, title: string, expectedTitle?: string) => Promise<boolean>;
+  persistTitle: (
+    sessionId: string,
+    title: string,
+    expectedTitle?: string,
+    stage?: 'placeholder',
+  ) => Promise<boolean>;
 }
 
 export type TitleOwner = NonNullable<ReturnType<typeof getCurrentDbClientSnapshot>>;
@@ -169,7 +174,7 @@ export function createSessionAutoTitleCore(ports: SessionAutoTitleCorePorts) {
 
     let placeholderPersisted = false;
     try {
-      placeholderPersisted = await deps.persistTitle(request.sessionId, placeholder, target.title);
+      placeholderPersisted = await deps.persistTitle(request.sessionId, placeholder, target.title, 'placeholder');
     } catch (err) {
       log.warn('auto-title placeholder write failed (continuing)', {
         sessionId: request.sessionId,
@@ -269,9 +274,9 @@ export function createSessionAutoTitleCore(ports: SessionAutoTitleCorePorts) {
               if (!topic || !current()) return null;
               return (await compose?.(topic)) || format(topic);
             },
-            persistTitle: async (id, title, expected) => {
+            persistTitle: async (id, title, expected, stage) => {
               if (!current() || wasManuallyRenamed(owner, id)) return false;
-              const saved = await baseDeps.persistTitle(id, title, expected);
+              const saved = await baseDeps.persistTitle(id, title, expected, stage);
               if (saved && current()) applied = normalizeAutoTitle(title);
               return saved;
             },

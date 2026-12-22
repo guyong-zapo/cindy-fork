@@ -1,4 +1,6 @@
 import { closeIdleDesktopSessionForMove } from '../sessionWorkingDirMove.desktop.js';
+import { DEFAULT_DRAFT_SESSION_TITLE } from '@cindy/maker-shared/session-title';
+import { createSessionAutoTitleCore } from '../../../maker-ipc/sessionAutoTitleCore.js';
 import { notifyGhostSessionEvent } from '../../../cindy-brain/index.js';
 import { maybeGenerateSessionTaskSummary, setPinnedSectionCardMode } from '../../../sessionTaskSummary.js';
 import { configureUserDataDir } from '../../../userDataPath.js';
@@ -244,7 +246,10 @@ import {
   renameSessionTitlesInDb,
   setSideChatArchiveCleanup,
   restoreArchivedSessionForSend,
+  getOverwritableAutoTitle,
+  isUntitledSessionAwaitingAutoTitle,
   persistSessionFields,
+  persistSessionTitleIfStillDraft,
   registerSessionIpc,
   resumeDeletedPiSubagentCleanup,
   setSessionRuntimeCleanup,
@@ -1091,6 +1096,38 @@ describe('local-db:sessions:update handler wiring', () => {
     await rename('Renamed');
     await vi.dynamicImportSettled();
     expect(notifyGhostSessionEvent).toHaveBeenCalledWith('updated', { sessionId: 'codex-local', changes: { title: 'Renamed' } });
+  });
+
+  it.each([
+    { text: 'Plan the week', placeholder: 'Plan the week', generated: null, created: false },
+    { text: 'a'.repeat(60), placeholder: 'a'.repeat(40), generated: 'Weekly plan', created: false },
+    { text: 'Draft notes', placeholder: 'Topic: Draft notes', generated: 'Topic: Outline', created: true },
+  ])('keeps the first message out of plugin events for $placeholder', async ({ text, placeholder, generated, created }) => {
+    const sessionId = 'codex-local';
+    h.sqlite!.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(DEFAULT_DRAFT_SESSION_TITLE, sessionId);
+    const core = createSessionAutoTitleCore({
+      getDefaultDeps: () => ({
+        resolveOverwritableTitle: getOverwritableAutoTitle,
+        generateTitle: async () => created ? 'Outline' : generated,
+        persistTitle: persistSessionTitleIfStillDraft,
+      }),
+      isUntitledSessionAwaitingAutoTitle,
+    });
+    if (created) {
+      await core.refineCreatedTaskTitle(sessionId, text, {
+        initialTitle: DEFAULT_DRAFT_SESSION_TITLE,
+        format: topic => 'Topic: ' + topic,
+      });
+    } else {
+      await core.runSessionAutoTitle({ sessionId, text, agentKind: 'codex' });
+    }
+    await vi.dynamicImportSettled();
+    expect(h.tapWindowBroadcast).toHaveBeenCalledWith('local-db:sessions:patched',
+      expect.objectContaining({ sessionId, patch: { title: placeholder } }));
+    expect(h.sqlite!.prepare('SELECT title FROM sessions WHERE id = ?').pluck().get(sessionId)).toBe(generated ?? placeholder);
+    expect(vi.mocked(notifyGhostSessionEvent).mock.calls.filter(([event]) => event === 'updated')).toEqual(
+      generated ? [['updated', { sessionId, changes: { title: generated } }]] : [],
+    );
   });
 
   it('does not notify plugins of a title change after its owner is retired', async () => {
