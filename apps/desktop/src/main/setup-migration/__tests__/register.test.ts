@@ -2,6 +2,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserWindow } from 'electron';
 import type { PersistedSetupMigrationState, SetupMigrationServiceDeps } from '../service.js';
 import { SETUP_MIGRATION_IPC, type SetupMigrationChecklistItem } from '../../../shared/setupMigration.js';
+import { buildSetupPlan } from '../plan.js';
+import { planInputs, snapshot } from './fixtures.js';
 
 const h = vi.hoisted(() => {
   const blocked = vi.fn((): never => { throw new Error('unexpected host boundary in register test'); });
@@ -128,7 +130,7 @@ vi.mock('../../security/trustedAppRenderer.js', () => ({ assertTrustedAppRendere
 vi.mock('../../skillhub/activationPreferences.js', () => ({ setCindySkillEnabled: h.blocked }));
 vi.mock('../../skillhub/importLocalSkill.desktop.js', () => ({ importLocalSkill: h.blocked, inspectLocalSkill: h.blocked }));
 vi.mock('../../skillhub/installService.desktop.js', () => ({ install: h.blocked }));
-vi.mock('../../skillhub/installLock.js', () => ({ tryAcquireSkillInstallLock: h.blocked }));
+vi.mock('../../skillhub/installLock.js', () => ({ tryAcquireSkillInstallLock: h.blocked, getSkillInstallLockOwner: () => null }));
 vi.mock('../../skillhub/scanner.js', () => ({ scanAllSkills: h.scanAllSkills }));
 vi.mock('../../skillhub/zipPacker.js', () => ({ pack: h.blocked }));
 vi.mock('../../utils/ipcValidate.js', () => ({ throwIpcError: h.blocked }));
@@ -395,22 +397,28 @@ describe('real setup-migration registration callbacks', () => {
 });
 
 describe('setup migration Skill scans', () => {
-  it('joins shared Skill preparation before scanning global Skills and auto-completes skill-manual items', async () => {
-    const order: string[] = [];
-    h.scanAllSkills.mockImplementationOnce(async () => {
-      order.push('scan');
-      return { skills: [], sources: [] };
-    });
+  const prepareSharedSkills = vi.fn(async () => {});
+
+  beforeAll(async () => {
     const { registerSetupMigration } = await import('../register.js');
     registerSetupMigration({
       getMaker: () => ({}) as never,
       getManagedSkillRoots: () => [],
       getBuiltInSkills: () => [],
-      prepareSharedSkills: async () => {
-        order.push('prepare');
-      },
+      prepareSharedSkills,
       getMainWindow: h.blocked,
       getLegacyMigrated: h.blocked,
+    });
+  });
+
+  it('joins shared Skill preparation before scanning global Skills and auto-completes skill-manual items', async () => {
+    const order: string[] = [];
+    prepareSharedSkills.mockImplementationOnce(async () => {
+      order.push('prepare');
+    });
+    h.scanAllSkills.mockImplementationOnce(async () => {
+      order.push('scan');
+      return { skills: [], sources: [] };
     });
 
     await expect(deps().localSkills()).resolves.toEqual(new Map());
@@ -442,7 +450,27 @@ describe('setup migration Skill scans', () => {
     expect(await read([mine, { ...market, cindyEnabled: false }], 'market')).toEqual({ enabled: false });
     expect(await read([mine, { ...market, scope: 'project' }], 'market')).toEqual({ enabled: false });
     expect(await read([mine, { ...market, managedByPlugin: true }], 'market')).toEqual({ enabled: false });
+    expect(await read([mine, { ...market, builtIn: true }], 'market')).toEqual({ enabled: false });
+    expect(await read([mine, { ...market, kind: 'command' }], 'market')).toEqual({ enabled: false });
     expect(await read([{ ...market, scope: 'project' }], 'market')).toBeUndefined();
+  });
+
+  it.each([true, false])('previews a matching catalog copy in either order without choosing a write target (enabled: %s)', async enabled => {
+    const source = snapshot({ skills: [{ name: 'notes', version: '1', catalogScope: 'market', origin: 'installed', enabled }] });
+    const copy = (name: string, cindyEnabled: boolean) => ({
+      scope: 'global', kind: 'skill', name, absolutePath: '/skills/' + name, cindyEnabled,
+      registrySkillName: 'notes', registryEntry: { version: '1', catalogScope: 'market' },
+    });
+    const other = copy('notes', !enabled);
+    const match = copy('notes-alt', enabled);
+    for (const skills of [[other, match], [match, other]]) {
+      h.scanAllSkills.mockResolvedValueOnce({ skills, sources: [] });
+      const localSkills = await deps().localSkills(source.skills);
+      const plan = buildSetupPlan(planInputs({ snapshot: source, localSkills }));
+      expect(plan.skills).toMatchObject([{ name: 'notes', state: 'present' }]);
+    }
+    h.scanAllSkills.mockResolvedValueOnce({ skills: [other, match], sources: [] });
+    await expect(deps().apply.findSkill('notes')).rejects.toThrow('Ambiguous migration target');
   });
 
   it('shares host reads within one checklist pass without caching stale results across refreshes', async () => {
