@@ -17,7 +17,9 @@ function responseLimitCode(response: ProviderResponse, body: string) {
 }
 
 function responsesBridgeLimitCode(response: ProviderResponse) {
-  if (response.type !== 'error' || response.error?.type !== 'rate_limit_error') return;
+  if (response.error?.type !== 'rate_limit_error') return;
+  const codexUpstream = response.type === undefined && response.error.code === 'upstream_error';
+  if (response.type !== 'error' && !codexUpstream) return;
   const upstream = response.error.message;
   if (typeof upstream !== 'string' || !upstream.trimStart().startsWith('{')) return;
   try {

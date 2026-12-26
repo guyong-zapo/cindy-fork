@@ -98,6 +98,13 @@ describe('ErrorBanner & ErrorMessageCard provider attribution + explain popover'
     { code: 'budget_exceeded', error: { type: 'rate_limit_error' } },
     { code: 'insufficient_quota', error: { type: 'rate_limit_exceeded' } },
     {
+      error: {
+        code: 'upstream_error',
+        type: 'rate_limit_error',
+        message: JSON.stringify({ error: { code: 'project_spend_limit_exceeded' } }),
+      },
+    },
+    {
       type: 'error',
       error: { type: 'rate_limit_error', message: JSON.stringify({ error: { code: 'budget_exceeded' } }) },
     },

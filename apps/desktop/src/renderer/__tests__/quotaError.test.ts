@@ -16,7 +16,23 @@ describe('providerLimitFromMessage', () => {
     expect(providerLimitFromMessage(bridgeError(JSON.stringify(upstream)))).toBe('QUOTA_EXCEEDED');
   });
 
+  const codexError = (message: string) => JSON.stringify({
+    error: { code: 'upstream_error', type: 'rate_limit_error', message },
+  });
+
   it.each([
+    { error: { type: 'insufficient_balance_error' } },
+    { code: 'credit_balance_exhausted' },
+  ])('keeps the upstream account limit in a Codex bridge response: %j', upstream => {
+    expect(providerLimitFromMessage(codexError(JSON.stringify(upstream)))).toBe('QUOTA_EXCEEDED');
+  });
+
+  it.each([
+    codexError(JSON.stringify({ error: { code: 'rate_limit_exceeded' } })),
+    codexError('budget_exceeded'),
+    codexError('{"error":{"code":"budget_exceeded"'),
+    codexError(codexError(JSON.stringify({ code: 'budget_exceeded' }))),
+    JSON.stringify({ error: { code: 'other', type: 'rate_limit_error', message: JSON.stringify({ code: 'budget_exceeded' }) } }),
     bridgeError(JSON.stringify({ error: { code: 'rate_limit_exceeded', type: 'insufficient_quota' } })),
     bridgeError(JSON.stringify({ metadata: { code: 'budget_exceeded' } })),
     bridgeError('Request quota exceeded for this minute'),
