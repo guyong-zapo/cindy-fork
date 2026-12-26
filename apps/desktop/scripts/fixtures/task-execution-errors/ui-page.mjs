@@ -11,6 +11,7 @@ export default {
     'claude-login': { about: 'Claude session sign-in recovery in the live banner', viewport: { width: 560, height: 210 } },
     'claude-login-history': { about: 'Claude session sign-in guidance after reopening a task', viewport: { width: 320, height: 260 } },
     'tools-unsupported': { about: 'An unsupported tool call offers model selection without resending', viewport: { width: 560, height: 240 } },
+    'tools-unsupported-switched': { about: 'After switching models the retained request waits for an explicit retry', viewport: { width: 320, height: 300 } },
     'tools-unsupported-history': { about: 'A read-only past failure explains model tool support at 320 px', viewport: { width: 320, height: 300 } },
     'safety-refusal': { about: 'Provider safety refusal offers Switch model & retry and smart-route switch without same-model Retry', viewport: { width: 640, height: 300 } },
     'safety-refusal-switched': { about: 'Provider safety refusal unlocks Retry after manually switching to another model', viewport: { width: 640, height: 240 } },
@@ -44,6 +45,16 @@ export default {
     if (ui.case.startsWith('claude-login')) {
       assert.ok(await page.getByText(await ui.t('chat.errorBanner.claudeSessionLoginMismatch'), { exact: true }).isVisible());
       assert.equal(await page.locator('[data-retry-count]').getAttribute('data-retry-count'), '0');
+      return;
+    }
+    if (ui.case === 'tools-unsupported-switched') {
+      const retry = page.getByRole('button', { name: await ui.t('chat.errorBanner.retry'), exact: true });
+      assert.equal(await retry.count(), 0);
+      await page.getByRole('button', { name: await ui.t('chat.errorBanner.chooseAnotherModel'), exact: true }).click();
+      assert.ok(await page.getByText(await ui.t('chat.errorBanner.replyFailed'), { exact: true }).isVisible());
+      assert.equal(await page.locator('[data-retry-count]').getAttribute('data-retry-count'), '0');
+      await retry.click();
+      assert.equal(await page.locator('[data-retry-count]').getAttribute('data-retry-count'), '1');
       return;
     }
     if (ui.case === 'tools-unsupported' || ui.case === 'tools-unsupported-history') {

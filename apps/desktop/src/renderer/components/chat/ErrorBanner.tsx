@@ -6,6 +6,7 @@ import { localizeOutputLimit } from './outputLimitI18n';
 import { type OutputLimitDetails } from '@cindy/maker-shared';
 import { isMemberBudgetPaused, isMemberTokenLimitPaused } from '../../../shared/providerShareBudget';
 import { isSourceRouteProviderId } from '../../../shared/modelGroups';
+import { usageModelSelection } from '../../../shared/usageModelLabel';
 import { isProviderShareAgentDeviceId } from '../../../shared/providerShare';
 import { remoteAgentLimitErrorKey } from '../../../shared/remoteAgentLimits';
 import { sharedTaskRecoveryFor } from '../../../shared/sharedTaskRecovery';
@@ -109,6 +110,7 @@ interface ErrorBannerProps {
   modelSwitchedSinceRefusal?: boolean;
   onChooseComputer?: () => void;
   error: string;
+  liveErrorId?: string;
   savedInterruptedReply?: boolean;
   retryAsContinuation?: boolean;
   errorReason?: string | null;
@@ -169,12 +171,26 @@ function OpenAiConnectionSettingsAction({ providerId }: { providerId: string }) 
   );
 }
 
+function useToolFailureModelChanged(failureId: string | undefined, modelId: string | undefined) {
+  const model = failureId && modelId ? usageModelSelection(modelId).servingUsageId : '';
+  const [failed, setFailed] = useState<{ id: string; model: string } | null>(null);
+  useEffect(() => {
+    setFailed(previous => {
+      if (!failureId) return null;
+      if (previous?.id === failureId) return previous;
+      return model ? { id: failureId, model } : null;
+    });
+  }, [failureId, model]);
+  return !!model && !!failed && failed.id === failureId && failed.model !== model;
+}
+
 export function ErrorBanner({
   onReselectFailedModel,
   onSwitchModelAndRetry,
   modelSwitchedSinceRefusal = false,
   onChooseComputer,
   error,
+  liveErrorId,
   savedInterruptedReply,
   retryAsContinuation,
   errorReason,
@@ -403,7 +419,12 @@ export function ErrorBanner({
   const upstreamStatusError = !isProviderSafetyRefusal ? parseUpstreamStatusError(error) : null;
   const showSavedInterruptedReply = savedInterruptedReply && !isRecoverable && !isProviderSafetyRefusal;
   const continueSavedReply = showSavedInterruptedReply && retryAsContinuation;
-  const errorReasonI18nKey = resolveErrorReasonI18nKey(errorReason, error);
+  const reasonKey = resolveErrorReasonI18nKey(errorReason, error);
+  const toolModelChanged = useToolFailureModelChanged(
+    reasonKey === 'chat.errorBanner.modelToolsUnsupported' ? liveErrorId : undefined,
+    modelId,
+  );
+  const errorReasonI18nKey = toolModelChanged ? 'chat.errorBanner.replyFailed' : reasonKey;
   const mediaLimit = errorReasonI18nKey === 'chat.errorBanner.acpInlineMediaLimit';
   const continueWithText = mediaLimit && agentKind === 'acp' && isLocalAuthSession && sessionSource === 'desktop'
     && !window.electronAPI?.hostClientMode && !isRecoverable && !inputNotDispatched && !queuedSendRecovery && !!onContinueAfterError;

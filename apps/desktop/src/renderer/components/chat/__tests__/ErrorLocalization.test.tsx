@@ -350,6 +350,47 @@ it.each([
   expect(retry).not.toHaveBeenCalled();
 });
 
+it.each(['retained input', 'continuation'])('restores %s only after the live tool failure changes model', async mode => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const error = '400: {"message":"vision-lite does not support tools"}';
+  const retry = vi.fn();
+  const resume = vi.fn().mockResolvedValue(undefined);
+  const choose = vi.fn();
+  const banner = (modelId?: string, liveErrorId = 'first') => <I18nextProvider i18n={i18n}>
+    <ErrorBanner error={error} liveErrorId={liveErrorId} agentKind="pi" modelId={modelId}
+      retryText={mode === 'retained input' ? 'original' : undefined} getRecoveryClientId={() => 'turn-1'}
+      onRetry={retry} onContinueAfterError={resume} onReselectFailedModel={choose} />
+  </I18nextProvider>;
+  const { rerender } = render(banner());
+  const action = () => screen.queryByTitle(zhCN.chat.errorBanner.retryTitle);
+  rerender(banner('vision-lite'));
+  fireEvent.click(screen.getByRole('button', { name: zhCN.chat.errorBanner.chooseAnotherModel }));
+  expect(choose).toHaveBeenCalledOnce();
+  expect(action()).toBeNull();
+  rerender(banner('vision-lite#billing=api'));
+  expect(action()).toBeNull();
+  rerender(banner('tool-model'));
+  expect(screen.queryByText(zhCN.chat.errorBanner.modelToolsUnsupported)).toBeNull();
+  expect(action()).toBeTruthy();
+  expect(retry).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  rerender(banner('vision-lite'));
+  expect(action()).toBeNull();
+  rerender(banner('tool-model'));
+  await act(async () => { fireEvent.click(action()!); });
+  if (mode === 'retained input') {
+    expect(retry).toHaveBeenCalledWith('original', 'turn-1');
+    expect(resume).not.toHaveBeenCalled();
+  } else {
+    expect(resume).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+  }
+  rerender(banner('tool-model', 'second'));
+  expect(action()).toBeNull();
+  expect(screen.getByText(zhCN.chat.errorBanner.modelToolsUnsupported)).toBeTruthy();
+});
+
 it('keeps unrelated tool errors and explicit safety guidance separate from unsupported tool calls', async () => {
   const i18n = createInstance();
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });

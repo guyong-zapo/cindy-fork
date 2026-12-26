@@ -52,8 +52,9 @@ function Fixture({ kind }: { kind: string }) {
       data-choose-count={chooseCount}
       data-switch-model-count={switchModelCount}
     >
-      {kind === 'tools-unsupported' ? (
+      {kind === 'tools-unsupported' || kind === 'tools-unsupported-switched' ? (
         <ErrorBanner error={unsupportedTools} errorReason="turn-failed" agentKind="pi"
+          liveErrorId="tools-failure" modelId={kind === 'tools-unsupported-switched' && chooseCount ? 'demo/tools' : 'demo/vision:v2'}
           retryText="Continue the task" onRetry={() => setRetryCount(value => value + 1)}
           onReselectFailedModel={() => setChooseCount(value => value + 1)} />
       ) : kind === 'tools-unsupported-history' ? (
