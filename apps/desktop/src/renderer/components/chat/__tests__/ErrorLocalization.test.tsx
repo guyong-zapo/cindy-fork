@@ -457,6 +457,48 @@ it.each(['live', 'reopened'])('keeps the original failed model across a %s banne
   }
 });
 
+it.each(['before', 'after', 'immediate'])('preserves tool recovery across delayed persistence (%s)', async timing => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const recover = vi.fn();
+  const error = '400: {"message":"vision-lite does not support tools"}';
+  const selection = { type: 'route' as const, id: 'work', deviceId: 'one' };
+  const instance = 'instance:' + timing;
+  const saved = 'persisted:' + timing;
+  let finishChoice: (() => void) | undefined;
+  function Notice({ persisted = false, reopened = false }) {
+    const failureId = persisted ? saved : instance;
+    const [pendingModelSwitch, record] = usePendingToolRoute(failureId, {
+      selection, routeName: 'Work', autoSwitch: false, pendingSwitch: timing !== 'immediate',
+    }, reopened ? undefined : instance);
+    const props = {
+      failureId, pendingModelSwitch, modelId: timing === 'immediate' && persisted ? 'tool-model' : 'vision-lite',
+      onReselectFailedModel: () => { finishChoice = () => record(selection, 'tool-model'); },
+    };
+    return <I18nextProvider i18n={i18n}>
+      {reopened
+        ? <ErrorTailErrorBanner {...props} errorText={error} onContinue={recover} onDismiss={vi.fn()} />
+        : <ErrorBanner {...props} error={error} retryText="original" onRetry={recover} />}
+    </I18nextProvider>;
+  }
+  const action = () => screen.queryByTitle(zhCN.chat.errorBanner.retryTitle);
+  const live = render(<Notice />);
+  expect(action()).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: zhCN.chat.errorBanner.chooseAnotherModel }));
+  if (timing === 'before') act(() => finishChoice!());
+  live.rerender(<Notice persisted />);
+  if (timing === 'after') {
+    expect(action()).toBeNull();
+    act(() => finishChoice!());
+  }
+  expect(action()).toBeTruthy();
+  live.unmount();
+  render(<Notice persisted reopened />);
+  expect(recover).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(action()!); });
+  expect(recover).toHaveBeenCalledOnce();
+});
+
 it.each(['live', 'reopened'])('only recovers the %s banner for a matching deferred route with a new model', async surface => {
   const i18n = createInstance();
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });

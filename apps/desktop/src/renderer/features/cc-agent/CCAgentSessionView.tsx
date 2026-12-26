@@ -3215,12 +3215,14 @@ function CCAgentSessionContent({
   const liveErrorClientId = getLiveErrorMessageClientId(
     { error, errorPersistId, historyLoaded, messages, disposedErrorPersistId }, sessionId,
   );
-  const failureToken = error ? liveErrorClientId ?? errorInstanceId : errorTailMsg?.clientId;
-  const toolFailureId = useMemo(() => {
-    if (!sessionId || (!failureToken && !error)) return undefined;
-    return JSON.stringify([sessionId, failureToken ?? crypto.randomUUID()]);
-  }, [sessionId, failureToken, error]);
-  const [pendingToolRoute, recordToolRoute] = usePendingToolRoute(toolFailureId, effectiveManagedBinding);
+  const liveToolFailureId = useMemo(() => sessionId && error
+    ? JSON.stringify([sessionId, 'live', errorInstanceId ?? crypto.randomUUID()])
+    : undefined, [sessionId, errorInstanceId, error]);
+  const savedFailureId = error ? liveErrorClientId : errorTailMsg?.clientId;
+  const toolFailureId = sessionId && savedFailureId
+    ? JSON.stringify([sessionId, 'saved', savedFailureId])
+    : liveToolFailureId;
+  const [pendingToolRoute, recordToolRoute] = usePendingToolRoute(toolFailureId, effectiveManagedBinding, liveToolFailureId);
   const pendingToolModel = storedAgentSwitchIntent ?? pendingToolRoute;
   const usageSwitchPending = !!agentSwitchIntent || !!pluginEngineSwitchIntent;
   const allowManagedSourceSwitch =
