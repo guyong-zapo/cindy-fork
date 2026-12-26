@@ -110,7 +110,7 @@ interface ErrorBannerProps {
   modelSwitchedSinceRefusal?: boolean;
   onChooseComputer?: () => void;
   error: string;
-  liveErrorId?: string;
+  failureId?: string;
   savedInterruptedReply?: boolean;
   retryAsContinuation?: boolean;
   errorReason?: string | null;
@@ -190,7 +190,7 @@ export function ErrorBanner({
   modelSwitchedSinceRefusal = false,
   onChooseComputer,
   error,
-  liveErrorId,
+  failureId,
   savedInterruptedReply,
   retryAsContinuation,
   errorReason,
@@ -421,7 +421,7 @@ export function ErrorBanner({
   const continueSavedReply = showSavedInterruptedReply && retryAsContinuation;
   const reasonKey = resolveErrorReasonI18nKey(errorReason, error);
   const toolModelChanged = useToolFailureModelChanged(
-    reasonKey === 'chat.errorBanner.modelToolsUnsupported' ? liveErrorId : undefined,
+    reasonKey === 'chat.errorBanner.modelToolsUnsupported' ? failureId : undefined,
     modelId,
   );
   const errorReasonI18nKey = toolModelChanged ? 'chat.errorBanner.replyFailed' : reasonKey;

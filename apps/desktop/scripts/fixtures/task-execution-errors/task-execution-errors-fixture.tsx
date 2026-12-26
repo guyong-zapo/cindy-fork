@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import type { PluginEngineView } from '../../../src/shared/pluginEngines';
 import { ErrorMessageCard } from '../../../src/renderer/components/chat/ErrorMessageCard';
 import { ErrorBanner } from '../../../src/renderer/components/chat/ErrorBanner';
+import { ErrorTailErrorBanner } from '../../../src/renderer/components/chat/InterruptedTurnBanner';
 import { UnreadFailedScheduleBanner } from '../../../src/renderer/components/chat/UnreadFailedScheduleBanner';
 import { SubagentErrorNotice } from '../../../src/renderer/features/right-sidebar/plugins/subagents/SubagentChrome';
 import { mountPage, subscription } from '../../ui-page/harness';
@@ -54,8 +55,13 @@ function Fixture({ kind }: { kind: string }) {
     >
       {kind === 'tools-unsupported' || kind === 'tools-unsupported-switched' ? (
         <ErrorBanner error={unsupportedTools} errorReason="turn-failed" agentKind="pi"
-          liveErrorId="tools-failure" modelId={kind === 'tools-unsupported-switched' && chooseCount ? 'demo/tools' : 'demo/vision:v2'}
+          failureId="tools-failure" modelId={kind === 'tools-unsupported-switched' && chooseCount ? 'demo/tools' : 'demo/vision:v2'}
           retryText="Continue the task" onRetry={() => setRetryCount(value => value + 1)}
+          onReselectFailedModel={() => setChooseCount(value => value + 1)} />
+      ) : kind === 'tools-unsupported-reopened' ? (
+        <ErrorTailErrorBanner errorText={unsupportedTools} errorReason="turn-failed" agentKind="pi"
+          failureId="session:tools-row" modelId={chooseCount ? 'demo/tools' : 'demo/vision:v2'}
+          onContinue={() => setRetryCount(value => value + 1)} onDismiss={() => {}}
           onReselectFailedModel={() => setChooseCount(value => value + 1)} />
       ) : kind === 'tools-unsupported-history' ? (
         <ErrorMessageCard message={unsupportedTools} />

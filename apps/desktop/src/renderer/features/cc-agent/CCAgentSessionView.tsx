@@ -7034,6 +7034,7 @@ function CCAgentSessionContent({
                 />
               ) : (
                 <ErrorTailErrorBanner
+                  failureId={errorTailMsg?.clientId ? `${sessionId}:${errorTailMsg.clientId}` : undefined}
                   onReselectFailedModel={reselectFailedModel}
                   onSwitchModelAndRetry={canSwitchModelForSafetyRefusal ? handleTailSwitchModelAndRetry : undefined}
                   modelSwitchedSinceRefusal={modelSwitchedSinceRefusal}
@@ -7128,7 +7129,7 @@ function CCAgentSessionContent({
                 modelSwitchedSinceRefusal={modelSwitchedSinceRefusal}
                 onChooseComputer={sharedTaskRecovery.askAgain}
                 error={error}
-                liveErrorId={`${sessionId}:${errorInstanceId ?? error}`}
+                failureId={`${sessionId}:${errorInstanceId ?? error}`}
                 savedInterruptedReply={savedInterruptedReply}
                 dismissOnEscape={viewVisible && ownsHardwareTaskActions}
                 errorReason={liveErrorReason}

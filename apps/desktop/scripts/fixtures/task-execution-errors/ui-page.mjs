@@ -12,6 +12,7 @@ export default {
     'claude-login-history': { about: 'Claude session sign-in guidance after reopening a task', viewport: { width: 320, height: 260 } },
     'tools-unsupported': { about: 'An unsupported tool call offers model selection without resending', viewport: { width: 560, height: 240 } },
     'tools-unsupported-switched': { about: 'After switching models the retained request waits for an explicit retry', viewport: { width: 320, height: 300 } },
+    'tools-unsupported-reopened': { about: 'A reopened task can continue manually after a model switch', viewport: { width: 320, height: 300 } },
     'tools-unsupported-history': { about: 'A read-only past failure explains model tool support at 320 px', viewport: { width: 320, height: 300 } },
     'safety-refusal': { about: 'Provider safety refusal offers Switch model & retry and smart-route switch without same-model Retry', viewport: { width: 640, height: 300 } },
     'safety-refusal-switched': { about: 'Provider safety refusal unlocks Retry after manually switching to another model', viewport: { width: 640, height: 240 } },
@@ -47,7 +48,7 @@ export default {
       assert.equal(await page.locator('[data-retry-count]').getAttribute('data-retry-count'), '0');
       return;
     }
-    if (ui.case === 'tools-unsupported-switched') {
+    if (ui.case === 'tools-unsupported-switched' || ui.case === 'tools-unsupported-reopened') {
       const retry = page.getByRole('button', { name: await ui.t('chat.errorBanner.retry'), exact: true });
       assert.equal(await retry.count(), 0);
       await page.getByRole('button', { name: await ui.t('chat.errorBanner.chooseAnotherModel'), exact: true }).click();

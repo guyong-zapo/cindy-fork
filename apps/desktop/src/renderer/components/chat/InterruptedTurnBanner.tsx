@@ -69,6 +69,7 @@ export function InterruptedTurnBanner({
 export const ERROR_TAIL_RETRY_TOKEN = '__xdt_error_tail_continue__';
 
 export function ErrorTailErrorBanner({
+  failureId,
   onReselectFailedModel,
   onSwitchModelAndRetry,
   modelSwitchedSinceRefusal,
@@ -109,6 +110,7 @@ export function ErrorTailErrorBanner({
   style,
 }: {
   errorText: string;
+  failureId?: string;
   onReselectFailedModel?: () => void;
   onSwitchModelAndRetry?: () => void;
   modelSwitchedSinceRefusal?: boolean;
@@ -175,6 +177,7 @@ export function ErrorTailErrorBanner({
       modelGroupSwitch={modelGroupSwitch}
       providerGroupSwitch={providerGroupSwitch}
       error={errorText}
+      failureId={failureId}
       savedInterruptedReply={savedInterruptedReply}
       retryAsContinuation
       errorReason={errorReason}

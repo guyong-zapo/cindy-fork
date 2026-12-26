@@ -357,8 +357,8 @@ it.each(['retained input', 'continuation'])('restores %s only after the live too
   const retry = vi.fn();
   const resume = vi.fn().mockResolvedValue(undefined);
   const choose = vi.fn();
-  const banner = (modelId?: string, liveErrorId = 'first') => <I18nextProvider i18n={i18n}>
-    <ErrorBanner error={error} liveErrorId={liveErrorId} agentKind="pi" modelId={modelId}
+  const banner = (modelId?: string, failureId = 'first') => <I18nextProvider i18n={i18n}>
+    <ErrorBanner error={error} failureId={failureId} agentKind="pi" modelId={modelId}
       retryText={mode === 'retained input' ? 'original' : undefined} getRecoveryClientId={() => 'turn-1'}
       onRetry={retry} onContinueAfterError={resume} onReselectFailedModel={choose} />
   </I18nextProvider>;
@@ -389,6 +389,37 @@ it.each(['retained input', 'continuation'])('restores %s only after the live too
   rerender(banner('tool-model', 'second'));
   expect(action()).toBeNull();
   expect(screen.getByText(zhCN.chat.errorBanner.modelToolsUnsupported)).toBeTruthy();
+});
+
+it.each([false, true])('restores explicit continuation for the same reopened tool failure after switching models (saved reply: %s)', async savedInterruptedReply => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const resume = vi.fn();
+  const choose = vi.fn();
+  const banner = (modelId: string, failureId = 'session-a:row-1') => <I18nextProvider i18n={i18n}>
+    <ErrorTailErrorBanner errorText={'400: {"message":"vision-lite does not support tools"}'} errorReason="turn-failed"
+      failureId={failureId} agentKind="pi" modelId={modelId} savedInterruptedReply={savedInterruptedReply}
+      onContinue={resume} onReselectFailedModel={choose} onDismiss={vi.fn()} />
+  </I18nextProvider>;
+  const { rerender } = render(banner('vision-lite'));
+  const action = () => screen.queryByTitle(savedInterruptedReply ? zhCN.chat.errorBanner.silentStopContinueTitle : zhCN.chat.errorBanner.retryTitle);
+  expect(action()).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: zhCN.chat.errorBanner.chooseAnotherModel }));
+  expect(choose).toHaveBeenCalledOnce();
+  rerender(banner('vision-lite#billing=api'));
+  expect(action()).toBeNull();
+  rerender(banner('tool-model'));
+  expect(action()).toBeTruthy();
+  expect(resume).not.toHaveBeenCalled();
+  rerender(banner('vision-lite'));
+  expect(action()).toBeNull();
+  rerender(banner('tool-model'));
+  await act(async () => { fireEvent.click(action()!); });
+  expect(resume).toHaveBeenCalledOnce();
+  rerender(banner('tool-model', 'session-a:row-2'));
+  expect(action()).toBeNull();
+  rerender(banner('vision-lite', 'session-b:row-2'));
+  expect(action()).toBeNull();
 });
 
 it('keeps unrelated tool errors and explicit safety guidance separate from unsupported tool calls', async () => {
