@@ -1,5 +1,6 @@
 import { readProviderAccountLimitCode } from '@cindy/maker-shared/error-redaction';
 import type { TFunction } from 'i18next';
+import { providerLimitFromMessage as sharedProviderLimit } from '../../shared/providerErrors';
 
 export { isQuotaExhaustedErrorMessage } from '../../shared/providerErrors';
 
@@ -11,24 +12,27 @@ function isOtherHttpCode(code: unknown): boolean {
   return /^[1-5]\d{2}$/.test(value) && value !== '429';
 }
 
-export function isProviderRateLimitError(message: string): boolean {
-  if (!message.includes('rate_limit_')) return false;
+export function providerLimitFromMessage(message: string): ReturnType<typeof sharedProviderLimit> {
+  const limit = sharedProviderLimit(message);
+  if (!message.includes('rate_limit_')) return limit;
   const start = message.indexOf('{');
-  if (start < 0) return false;
+  if (start < 0) return limit;
   const prefix = message.slice(0, start).trim();
-  if (prefix && !RATE_LIMIT_PREFIX.test(prefix)) return false;
+  if (prefix && !RATE_LIMIT_PREFIX.test(prefix)) return limit;
   const body = message.slice(start);
   try {
     type ProviderError = { type?: unknown; status?: unknown; code?: unknown };
     const response = JSON.parse(body) as ProviderError & { error?: ProviderError };
     const error = response.error ?? response;
-    if ([response.status, error.status].some(status => status != null && status !== 429 && status !== '429')) return false;
-    if (isOtherHttpCode(response.code) || isOtherHttpCode(error.code)) return false;
+    if ([response.status, error.status].some(status => status != null && status !== 429 && status !== '429')
+      || isOtherHttpCode(response.code) || isOtherHttpCode(error.code)) {
+      return limit === 'RATE_LIMITED' ? undefined : limit;
+    }
+    if (limit === 'RATE_LIMITED' || (error.type !== 'rate_limit_error' && error.type !== 'rate_limit_exceeded')) return limit;
     const code = readProviderAccountLimitCode(429, body);
-    if (code) return code === 'rate_limit_exceeded';
-    return error.type === 'rate_limit_error' || error.type === 'rate_limit_exceeded';
+    return code && code !== 'rate_limit_exceeded' ? limit : 'RATE_LIMITED';
   } catch {
-    return false;
+    return limit;
   }
 }
 

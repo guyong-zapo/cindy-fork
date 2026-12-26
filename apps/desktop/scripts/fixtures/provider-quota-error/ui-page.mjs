@@ -35,7 +35,8 @@ export default {
       assert.equal(await page.getByRole('button', { name: await ui.t('chat.errorBanner.viewBalance'), exact: true }).count(), 0);
       const details = page.getByRole('button', { name: await ui.t('chat.errorBanner.networkShowRaw'), exact: true });
       await details.click();
-      assert.ok(await page.getByText(/rate_limit_exceeded/).isVisible());
+      const errorType = ui.case === 'rate-limit' ? /rate_limit_error/ : /rate_limit_exceeded/;
+      assert.ok(await page.getByText(errorType).isVisible());
       return;
     }
     if (ui.case === 'member-token-limit' || ui.case.startsWith('owner-token-')) {

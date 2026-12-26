@@ -2673,7 +2673,10 @@ async function ensureRuntime(ownerId: string): Promise<void> {
         hasDraft: async id => (await getHostComposerDraft(id)).draft !== null,
         log: companionProfilePorts.log,
       };
-    }, { log: companionProfilePorts.log });
+    }, {
+      log: companionProfilePorts.log,
+      readSettings: async () => (await readHostCollaborationSettings(profileDir)).botRotation,
+    });
   }
   const accountEpoch = getActiveDataOwnerPushStamp().ownerGeneration;
   const accountRealm = account.realm;
@@ -3359,6 +3362,7 @@ const hostScheduler = createHostScheduler({
   modelGroupStart: hostModelGroups.sessionStart,
   resolveBoundModelGroup: (request) => hostModelGroups.resolveBoundScheduleModelGroup(request),
   commitBoundModelGroupDecision: (decisionId) => hostModelGroups.commitTurnRoutePick(decisionId),
+  remoteSourceName: (agentDeviceId) => deviceLink?.getKnownDeviceName(agentDeviceId) ?? null,
   applyPiModelSelectionUnderLock: (assertSelectionCurrent, id, model, providerId, previousRoute, options) =>
     runtimeSelection.imSessionControl.applyPiImModelSelectionUnderLock(id, model, providerId, previousRoute, {
       ...options, assertSelectionCurrent,
@@ -4287,6 +4291,7 @@ const ipcRoute = createSkillhubHostIpcRoute({
     botGroupOutbox: hostBotGroupOutbox.botGroupOutbox,
     skillhub: {
       readCloudUserId: () => account.authenticated ? accountUser?.id ?? null : null,
+      prepareSharedSkills: () => sharedGlobalSkills.ensureSharedGlobalSkills(),
       registerUninstallRecovery: recovery => { recoverNativeSkillUninstalls = recovery; },
       registerUninstallHandoff: (handoff, draining) => { nativeSkillHandoff = handoff; nativeSkillDraining = draining; },
       getProjectSkillMaker: () => agentGraph?.maker,

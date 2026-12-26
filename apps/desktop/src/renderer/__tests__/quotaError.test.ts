@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { isProviderRateLimitError, isQuotaExhaustedErrorMessage } from '@/utils/quotaError';
+import { isQuotaExhaustedErrorMessage, providerLimitFromMessage } from '@/utils/quotaError';
 
-describe('isProviderRateLimitError', () => {
+describe('providerLimitFromMessage', () => {
   it.each([
     'HTTP 429: {"type":"rate_limit_error"}',
     'OpenAI API error (429): {"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}',
@@ -11,8 +11,9 @@ describe('isProviderRateLimitError', () => {
     JSON.stringify({ code: 429, error: { type: 'rate_limit_error' } }),
     JSON.stringify({ error: { code: '429', type: 'rate_limit_error' } }),
     JSON.stringify({ code: 10240, error: { code: 'rate_limit_exceeded' } }),
+    '429: {"error":{"code":"rate_limit_exceeded"}} (rate-limit-retry 1/2) (HTTP 429)',
   ])('recognizes a structured throttle response: %s', message => {
-    expect(isProviderRateLimitError(message)).toBe(true);
+    expect(providerLimitFromMessage(message)).toBe('RATE_LIMITED');
   });
 
   it.each([
@@ -24,15 +25,41 @@ describe('isProviderRateLimitError', () => {
     JSON.stringify({ error: { code: '402', type: 'rate_limit_error' } }),
     JSON.stringify({ code: 429, error: { code: 503, type: 'rate_limit_error' } }),
     JSON.stringify({ code: '403', type: 'rate_limit_exceeded' }),
+    JSON.stringify({ status: 503, error: { code: 'rate_limit_exceeded' } }),
+    JSON.stringify({ error: { code: 'rate_limit_exceeded', status: 403 } }),
     '429: {"error":{"message":"rate_limit_error","code":"insufficient_quota"}}',
     '429: {"error":{"code":"rate_limit_exceeded"',
     'Unrelated text {"type":"rate_limit_error"}',
   ])('leaves billing errors and unrelated or incomplete data alone: %s', message => {
-    expect(isProviderRateLimitError(message)).toBe(false);
+    expect(providerLimitFromMessage(message)).not.toBe('RATE_LIMITED');
   });
 });
 
 describe('isQuotaExhaustedErrorMessage', () => {
+  const rateLimit = '{"error":{"type":"insufficient_quota","code":"rate_limit_exceeded"}}';
+
+  it.each([
+    rateLimit,
+    `OpenAI API error (429): ${rateLimit}`,
+    `429: ${rateLimit} (rate-limit-retry 1/2) (HTTP 429)`,
+    `${rateLimit} (HTTP 429) (rate-limit-retry 1/2)`,
+    'HTTP 429: {"code":"rate_limit_exceeded","message":"budget_exceeded"}',
+  ])('respects a structured rate-limit code in %s', message => {
+    expect(isQuotaExhaustedErrorMessage(message)).toBe(false);
+  });
+
+  it.each([
+    `HTTP 402: ${rateLimit}`,
+    `${rateLimit} (HTTP 402)`,
+    `OpenAI API error (400): ${rateLimit}`,
+    'HTTP 429: {"error":{"code":"insufficient_quota","message":"rate_limit_exceeded"}}',
+    'HTTP 429: {"error":{"type":"insufficient_quota","metadata":{"code":"rate_limit_exceeded"}}}',
+    'HTTP 429: {"error":{"type":"insufficient_quota","metadata":{"code":"rate_limit_exceeded"}}',
+    '429 Too Many Requests: insufficient_quota',
+  ])('keeps payment and quota evidence in %s', message => {
+    expect(isQuotaExhaustedErrorMessage(message)).toBe(true);
+  });
+
   it('认得上游明确的余额 / 配额措辞', () => {
     expect(isQuotaExhaustedErrorMessage('insufficient_quota')).toBe(true);
     expect(isQuotaExhaustedErrorMessage('Your credit balance is insufficient balance')).toBe(true);

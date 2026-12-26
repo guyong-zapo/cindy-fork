@@ -10,11 +10,12 @@ const ownerLimit = 'LAZY_CREATE_FAILED: [REMOTE_AGENT_OWNER_TOKEN_LIMIT_PAUSED] 
 const chooseComputer = () => { document.documentElement.dataset.recoveryChosen = 'true'; };
 const error = '402: {"message":"OpenAIException - Insufficient Balance","type":"insufficient_balance_error"}';
 const throttle = '429: {"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}';
+const cooling = '429: {"error":{"type":"rate_limit_error","message":"Request quota reached for this minute"}}';
 void mountPage({
   render: ctx => (
     <div className="p-4">
       {ctx.case === 'rate-limit'
-        ? <ErrorBanner error={throttle} agentKind="pi" errorSourceProviderId="xd"
+        ? <ErrorBanner error={cooling} agentKind="pi" errorSourceProviderId="xd"
             onRetry={() => {}} retryText="original input" onViewBalance={() => {}} />
         : ctx.case === 'rate-limit-history'
         ? <ErrorMessageCard message={throttle} providerId="openai" usageResetAt={1900000000000} />
