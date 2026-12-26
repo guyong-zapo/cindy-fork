@@ -11,6 +11,7 @@ import { useProjectInfo } from './hooks/useProjectInfo';
 import { SessionProjectSettingsDialog } from './sidebar/SessionProjectMenuButton';
 import { acquireQueueEditLock, releaseQueueEditLock, type QueueEditLockOwner } from '@/components/new-chat/pendingQueueLocks';
 import { getLiveErrorMessageClientId, type ChatMessage } from '@/lib/makerChatStore';
+import { usePendingToolRoute } from '@/lib/toolFailureRecovery';
 import { buildUserMessageAttachmentPayload } from '@/lib/messageAttachmentPayload';
 import { findDismissedErrorTailMessage, findErrorTailMessage, hasSavedPiInterruptedReply, isLocalPiExecution } from '@/lib/errorTailMessage';
 import { PendingQueueBubble } from '@/components/chat/PendingQueueBubble';
@@ -3211,6 +3212,16 @@ function CCAgentSessionContent({
   const effectiveManagedBinding = sessionManagedBinding && sessionManagedKey !== detachedBindingKey
     ? sessionManagedBinding
     : null;
+  const liveErrorClientId = getLiveErrorMessageClientId(
+    { error, errorPersistId, historyLoaded, messages, disposedErrorPersistId }, sessionId,
+  );
+  const failureToken = error ? liveErrorClientId ?? errorInstanceId : errorTailMsg?.clientId;
+  const toolFailureId = useMemo(() => {
+    if (!sessionId || (!failureToken && !error)) return undefined;
+    return JSON.stringify([sessionId, failureToken ?? crypto.randomUUID()]);
+  }, [sessionId, failureToken, error]);
+  const [pendingToolRoute, recordToolRoute] = usePendingToolRoute(toolFailureId, effectiveManagedBinding);
+  const pendingToolModel = storedAgentSwitchIntent ?? pendingToolRoute;
   const usageSwitchPending = !!agentSwitchIntent || !!pluginEngineSwitchIntent;
   const allowManagedSourceSwitch =
     (effectiveManagedBinding?.autoSwitch === true || effectiveManagedBinding?.pendingSwitch === true) &&
@@ -3328,6 +3339,7 @@ function CCAgentSessionContent({
             : t('modelGroups.picker.switchUnavailable', { name: result.groupName || fallbackName }));
         } else {
           setDetachedBindingKey(null);
+          recordToolRoute(selection, result.route.model);
           noteSafetyRefusalModelSwitched(result.route.model, {
             source: 'staged-model-group',
             selectionKey: `${selection.type}:${selection.id}`,
@@ -3395,7 +3407,7 @@ function CCAgentSessionContent({
     }
   }, [sessionId, session?.remoteHostId, session?.agentKind, session?.providerId, session?.agentDeviceId,
     session?.modelGroupBinding?.currentAccountId, session?.modelGroupCurrentBinding?.currentAccountId, modelGroupsConfig, t, uiLocale,
-    modelGroupSwitchLocationName, modelGroupsTaskDeviceId, noteSafetyRefusalModelSwitched]);
+    modelGroupSwitchLocationName, modelGroupsTaskDeviceId, noteSafetyRefusalModelSwitched, recordToolRoute]);
   const resetDeferredModelGroupEffort = useCallback(async (): Promise<boolean> => {
     if (!sessionId || !effectiveManagedBinding?.pendingSwitch || effectiveManagedBinding.isSourceRoute) return false;
     if (hasPendingAgentSendDispatch(sessionId) || hasPendingAgentSwitchOperation(sessionId)) return false;
@@ -6605,9 +6617,7 @@ function CCAgentSessionContent({
   const showLiveErrorBanner = !readOnly && !!error && !hasInlineOverloadRetry({
     error, errorReason, isRecoverable: errorIsRecoverable, messages, continuationTurnClientId,
   });
-  const liveBannerErrorClientId = showLiveErrorBanner
-    ? getLiveErrorMessageClientId({ error, errorPersistId, historyLoaded, messages, disposedErrorPersistId }, sessionId)
-    : null;
+  const liveBannerErrorClientId = showLiveErrorBanner ? liveErrorClientId : null;
   const providerGroupSwitch = usePluginGroupContinueOffer({
     sessionId,
     hostDeviceId: remoteDeviceId,
@@ -7034,8 +7044,8 @@ function CCAgentSessionContent({
                 />
               ) : (
                 <ErrorTailErrorBanner
-                  failureId={errorTailMsg?.clientId ? `${sessionId}:${errorTailMsg.clientId}` : undefined}
-                  pendingModelSwitch={storedAgentSwitchIntent}
+                  failureId={toolFailureId}
+                  pendingModelSwitch={pendingToolModel}
                   onReselectFailedModel={reselectFailedModel}
                   onSwitchModelAndRetry={canSwitchModelForSafetyRefusal ? handleTailSwitchModelAndRetry : undefined}
                   modelSwitchedSinceRefusal={modelSwitchedSinceRefusal}
@@ -7130,8 +7140,8 @@ function CCAgentSessionContent({
                 modelSwitchedSinceRefusal={modelSwitchedSinceRefusal}
                 onChooseComputer={sharedTaskRecovery.askAgain}
                 error={error}
-                failureId={`${sessionId}:${errorInstanceId ?? error}`}
-                pendingModelSwitch={storedAgentSwitchIntent}
+                failureId={toolFailureId}
+                pendingModelSwitch={pendingToolModel}
                 savedInterruptedReply={savedInterruptedReply}
                 dismissOnEscape={viewVisible && ownsHardwareTaskActions}
                 errorReason={liveErrorReason}

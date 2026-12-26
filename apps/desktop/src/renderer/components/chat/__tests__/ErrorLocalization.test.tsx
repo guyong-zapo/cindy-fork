@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
+import { usePendingToolRoute } from '@/lib/toolFailureRecovery';
+import { getDataOwnerGeneration, setDataOwnerGeneration } from '@/contexts/dataOwnerGeneration';
 import { CLAUDE_REFUSAL_FALLBACK_UNAVAILABLE_MESSAGE, ACP_BYOK_PLUGIN_BINDING_REMOVED_REASON, ACP_BYOK_MODEL_RELAY_REVOKED_REASON, ACP_BYOK_MODEL_RELAY_REVOKED_MESSAGE, ACP_MODEL_NOT_OFFERED_MESSAGE } from '@cindy/maker-shared/error-redaction';
 import { sharedTaskHostPeer } from '@cindy/device-link';
 import { SUPPORTED_LOCALES } from '../../../../shared/locale';
@@ -419,6 +421,83 @@ it.each([false, true])('restores explicit continuation for the same reopened too
   rerender(banner('tool-model', 'session-a:row-2'));
   expect(action()).toBeNull();
   rerender(banner('vision-lite', 'session-b:row-2'));
+  expect(action()).toBeNull();
+});
+
+it.each(['live', 'reopened'])('keeps the original failed model across a %s banner remount', async surface => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const error = '400: {"message":"vision-lite does not support tools"}';
+  const recover = vi.fn();
+  const banner = (modelId: string, failureId = 'remount:' + surface) => <I18nextProvider i18n={i18n}>
+    {surface === 'live'
+      ? <ErrorBanner error={error} modelId={modelId} failureId={failureId} retryText="original" onRetry={recover} />
+      : <ErrorTailErrorBanner errorText={error} modelId={modelId} failureId={failureId} onContinue={recover} onDismiss={vi.fn()} />}
+  </I18nextProvider>;
+  const action = () => screen.queryByTitle(zhCN.chat.errorBanner.retryTitle);
+  const first = render(banner('vision-lite'));
+  first.rerender(banner('tool-model'));
+  expect(action()).toBeTruthy();
+  first.unmount();
+  const returned = render(banner('tool-model'));
+  expect(action()).toBeTruthy();
+  expect(recover).not.toHaveBeenCalled();
+  returned.rerender(banner('vision-lite#billing=api'));
+  expect(action()).toBeNull();
+  returned.rerender(banner('tool-model', 'another:' + surface));
+  expect(action()).toBeNull();
+  returned.unmount();
+  const owner = getDataOwnerGeneration();
+  try {
+    setDataOwnerGeneration('different-owner');
+    render(banner('tool-model'));
+    expect(action()).toBeNull();
+  } finally {
+    setDataOwnerGeneration(owner.dataOwnerId);
+  }
+});
+
+it.each(['live', 'reopened'])('only recovers the %s banner for a matching deferred route with a new model', async surface => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const recover = vi.fn();
+  const selection = { type: 'route' as const, id: 'work', deviceId: 'one' };
+  const error = '400: {"message":"vision-lite does not support tools"}';
+  function RoutedBanner({ pending = true, deviceId = 'one', routeId = 'work', model = 'tool-model' }) {
+    const failureId = 'managed:' + surface;
+    const [pendingModelSwitch, recordRoute] = usePendingToolRoute(failureId, {
+      selection: { ...selection, id: routeId, deviceId }, routeName: 'Work', autoSwitch: false, pendingSwitch: pending,
+    });
+    const props = {
+      failureId, modelId: 'vision-lite', pendingModelSwitch,
+      onReselectFailedModel: () => recordRoute(selection, model),
+    };
+    return <I18nextProvider i18n={i18n}>
+      {surface === 'live'
+        ? <ErrorBanner {...props} error={error} retryText="original" onRetry={recover} />
+        : <ErrorTailErrorBanner {...props} errorText={error} onContinue={recover} onDismiss={vi.fn()} />}
+    </I18nextProvider>;
+  }
+  const choose = () => fireEvent.click(screen.getByRole('button', { name: zhCN.chat.errorBanner.chooseAnotherModel }));
+  const action = () => screen.queryByTitle(zhCN.chat.errorBanner.retryTitle);
+  const initial = render(<RoutedBanner model="vision-lite#billing=api" />);
+  choose();
+  expect(action()).toBeNull();
+  initial.rerender(<RoutedBanner pending={false} />);
+  choose();
+  expect(action()).toBeNull();
+  initial.rerender(<RoutedBanner deviceId="two" />);
+  expect(action()).toBeNull();
+  initial.rerender(<RoutedBanner routeId="another" />);
+  expect(action()).toBeNull();
+  initial.rerender(<RoutedBanner />);
+  expect(action()).toBeTruthy();
+  initial.unmount();
+  const returned = render(<RoutedBanner />);
+  expect(recover).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(action()!); });
+  expect(recover).toHaveBeenCalledOnce();
+  returned.rerender(<RoutedBanner pending={false} />);
   expect(action()).toBeNull();
 });
 

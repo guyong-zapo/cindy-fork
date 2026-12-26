@@ -7,6 +7,8 @@ import { type OutputLimitDetails } from '@cindy/maker-shared';
 import { isMemberBudgetPaused, isMemberTokenLimitPaused } from '../../../shared/providerShareBudget';
 import { isSourceRouteProviderId } from '../../../shared/modelGroups';
 import { usageModelSelection } from '../../../shared/usageModelLabel';
+import { getDataOwnerGeneration } from '@/contexts/dataOwnerGeneration';
+import { rememberFailedToolModel } from '@/lib/toolFailureRecovery';
 import { isProviderShareAgentDeviceId } from '../../../shared/providerShare';
 import { remoteAgentLimitErrorKey } from '../../../shared/remoteAgentLimits';
 import { sharedTaskRecoveryFor } from '../../../shared/sharedTaskRecovery';
@@ -180,15 +182,14 @@ function useToolFailureModelChanged(
   pendingModelSwitch?: PendingModelSwitch | null,
 ) {
   const model = failureId && modelId ? usageModelSelection(modelId).servingUsageId : '';
-  const [failed, setFailed] = useState<{ id: string; model: string } | null>(null);
+  const owner = getDataOwnerGeneration();
+  const [failed, setFailed] = useState<{ owner: typeof owner; id: string; model: string } | null>(null);
   useEffect(() => {
-    setFailed(previous => {
-      if (!failureId) return null;
-      if (previous?.id === failureId) return previous;
-      return model ? { id: failureId, model } : null;
-    });
-  }, [failureId, model]);
-  if (!failed || failed.id !== failureId || pendingModelSwitch?.preparation) return false;
+    if (!failureId || !model) return;
+    const original = rememberFailedToolModel(owner, failureId, model);
+    setFailed({ owner, id: failureId, model: original });
+  }, [owner, failureId, model]);
+  if (!failed || failed.owner !== owner || failed.id !== failureId || pendingModelSwitch?.preparation) return false;
   const selectedModel = pendingModelSwitch ? usageModelSelection(pendingModelSwitch.model).servingUsageId : model;
   return !!selectedModel && failed.model !== selectedModel;
 }
