@@ -43,6 +43,8 @@ function Fixture({ kind }: { kind: string }) {
   const [switchModelCount, setSwitchModelCount] = useState(0);
   const onDiagnose = () => setCount((value) => value + 1);
   const embedded = kind === 'embedded-schedule';
+  const stagedTools = kind === 'tools-unsupported-staged' || kind === 'tools-unsupported-reopened-staged';
+  const pendingModelSwitch = stagedTools && chooseCount ? { model: 'demo/tools' } : null;
   const location = useLocation();
   return (
     <div
@@ -53,14 +55,16 @@ function Fixture({ kind }: { kind: string }) {
       data-choose-count={chooseCount}
       data-switch-model-count={switchModelCount}
     >
-      {kind === 'tools-unsupported' || kind === 'tools-unsupported-switched' ? (
+      {kind === 'tools-unsupported' || kind === 'tools-unsupported-switched' || kind === 'tools-unsupported-staged' ? (
         <ErrorBanner error={unsupportedTools} errorReason="turn-failed" agentKind="pi"
+          pendingModelSwitch={pendingModelSwitch}
           failureId="tools-failure" modelId={kind === 'tools-unsupported-switched' && chooseCount ? 'demo/tools' : 'demo/vision:v2'}
           retryText="Continue the task" onRetry={() => setRetryCount(value => value + 1)}
           onReselectFailedModel={() => setChooseCount(value => value + 1)} />
-      ) : kind === 'tools-unsupported-reopened' ? (
+      ) : kind === 'tools-unsupported-reopened' || kind === 'tools-unsupported-reopened-staged' ? (
         <ErrorTailErrorBanner errorText={unsupportedTools} errorReason="turn-failed" agentKind="pi"
-          failureId="session:tools-row" modelId={chooseCount ? 'demo/tools' : 'demo/vision:v2'}
+          pendingModelSwitch={pendingModelSwitch}
+          failureId="session:tools-row" modelId={!stagedTools && chooseCount ? 'demo/tools' : 'demo/vision:v2'}
           onContinue={() => setRetryCount(value => value + 1)} onDismiss={() => {}}
           onReselectFailedModel={() => setChooseCount(value => value + 1)} />
       ) : kind === 'tools-unsupported-history' ? (

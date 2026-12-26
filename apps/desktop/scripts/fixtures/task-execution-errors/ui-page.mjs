@@ -13,6 +13,8 @@ export default {
     'tools-unsupported': { about: 'An unsupported tool call offers model selection without resending', viewport: { width: 560, height: 240 } },
     'tools-unsupported-switched': { about: 'After switching models the retained request waits for an explicit retry', viewport: { width: 320, height: 300 } },
     'tools-unsupported-reopened': { about: 'A reopened task can continue manually after a model switch', viewport: { width: 320, height: 300 } },
+    'tools-unsupported-staged': { about: 'A staged model choice permits manual retry before the next send', viewport: { width: 320, height: 300 } },
+    'tools-unsupported-reopened-staged': { about: 'A reopened task can continue with a staged model choice', viewport: { width: 320, height: 300 } },
     'tools-unsupported-history': { about: 'A read-only past failure explains model tool support at 320 px', viewport: { width: 320, height: 300 } },
     'safety-refusal': { about: 'Provider safety refusal offers Switch model & retry and smart-route switch without same-model Retry', viewport: { width: 640, height: 300 } },
     'safety-refusal-switched': { about: 'Provider safety refusal unlocks Retry after manually switching to another model', viewport: { width: 640, height: 240 } },
@@ -48,7 +50,7 @@ export default {
       assert.equal(await page.locator('[data-retry-count]').getAttribute('data-retry-count'), '0');
       return;
     }
-    if (ui.case === 'tools-unsupported-switched' || ui.case === 'tools-unsupported-reopened') {
+    if (['tools-unsupported-switched', 'tools-unsupported-reopened', 'tools-unsupported-staged', 'tools-unsupported-reopened-staged'].includes(ui.case)) {
       const retry = page.getByRole('button', { name: await ui.t('chat.errorBanner.retry'), exact: true });
       assert.equal(await retry.count(), 0);
       await page.getByRole('button', { name: await ui.t('chat.errorBanner.chooseAnotherModel'), exact: true }).click();

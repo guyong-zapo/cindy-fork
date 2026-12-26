@@ -101,8 +101,10 @@ import {
 } from '../../../shared/inputError';
 import type { ToolLoopErrorDetails } from '@cindy/maker-core';
 import type { ErrorDiagnosisSource } from '@/lib/errorDiagnosisPrompt';
+import type { AgentSwitchIntentRecord } from '@/lib/makerChatStore';
 
 export interface ErrorRecoverySwitchOffer { label: string; onSwitch: () => Promise<boolean> }
+export type PendingModelSwitch = Pick<AgentSwitchIntentRecord, 'model' | 'preparation'>;
 
 interface ErrorBannerProps {
   onReselectFailedModel?: () => void;
@@ -111,6 +113,7 @@ interface ErrorBannerProps {
   onChooseComputer?: () => void;
   error: string;
   failureId?: string;
+  pendingModelSwitch?: PendingModelSwitch | null;
   savedInterruptedReply?: boolean;
   retryAsContinuation?: boolean;
   errorReason?: string | null;
@@ -171,7 +174,11 @@ function OpenAiConnectionSettingsAction({ providerId }: { providerId: string }) 
   );
 }
 
-function useToolFailureModelChanged(failureId: string | undefined, modelId: string | undefined) {
+function useToolFailureModelChanged(
+  failureId: string | undefined,
+  modelId: string | undefined,
+  pendingModelSwitch?: PendingModelSwitch | null,
+) {
   const model = failureId && modelId ? usageModelSelection(modelId).servingUsageId : '';
   const [failed, setFailed] = useState<{ id: string; model: string } | null>(null);
   useEffect(() => {
@@ -181,7 +188,9 @@ function useToolFailureModelChanged(failureId: string | undefined, modelId: stri
       return model ? { id: failureId, model } : null;
     });
   }, [failureId, model]);
-  return !!model && !!failed && failed.id === failureId && failed.model !== model;
+  if (!failed || failed.id !== failureId || pendingModelSwitch?.preparation) return false;
+  const selectedModel = pendingModelSwitch ? usageModelSelection(pendingModelSwitch.model).servingUsageId : model;
+  return !!selectedModel && failed.model !== selectedModel;
 }
 
 export function ErrorBanner({
@@ -191,6 +200,7 @@ export function ErrorBanner({
   onChooseComputer,
   error,
   failureId,
+  pendingModelSwitch,
   savedInterruptedReply,
   retryAsContinuation,
   errorReason,
@@ -423,6 +433,7 @@ export function ErrorBanner({
   const toolModelChanged = useToolFailureModelChanged(
     reasonKey === 'chat.errorBanner.modelToolsUnsupported' ? failureId : undefined,
     modelId,
+    pendingModelSwitch,
   );
   const errorReasonI18nKey = toolModelChanged ? 'chat.errorBanner.replyFailed' : reasonKey;
   const mediaLimit = errorReasonI18nKey === 'chat.errorBanner.acpInlineMediaLimit';

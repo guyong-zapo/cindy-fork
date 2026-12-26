@@ -422,6 +422,49 @@ it.each([false, true])('restores explicit continuation for the same reopened too
   expect(action()).toBeNull();
 });
 
+it.each(['live', 'reopened'])('allows manual recovery for a staged model switch on a %s tool failure', async surface => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const error = '400: {"message":"vision-lite does not support tools"}';
+  const retry = vi.fn();
+  const resume = vi.fn();
+  const banner = (model?: string, preparation?: 'preparing' | 'failed') => {
+    const props = {
+      agentKind: 'pi' as const, modelId: 'vision-lite', failureId: 'task:failure',
+      pendingModelSwitch: model ? { model, preparation } : null,
+    };
+    return <I18nextProvider i18n={i18n}>
+      {surface === 'live'
+        ? <ErrorBanner {...props} error={error} retryText="original" onRetry={retry} />
+        : <ErrorTailErrorBanner {...props} errorText={error} onContinue={resume} onDismiss={vi.fn()} />}
+    </I18nextProvider>;
+  };
+  const action = () => screen.queryByTitle(zhCN.chat.errorBanner.retryTitle);
+  const { rerender } = render(banner());
+  expect(action()).toBeNull();
+  rerender(banner('vision-lite#billing=api'));
+  expect(action()).toBeNull();
+  rerender(banner('tool-model'));
+  expect(action()).toBeTruthy();
+  for (const state of ['preparing', 'failed'] as const) {
+    rerender(banner('tool-model', state));
+    expect(action()).toBeNull();
+  }
+  rerender(banner());
+  expect(action()).toBeNull();
+  rerender(banner('tool-model'));
+  expect(retry).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(action()!); });
+  if (surface === 'live') {
+    expect(retry).toHaveBeenCalledWith('original');
+    expect(resume).not.toHaveBeenCalled();
+  } else {
+    expect(resume).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+  }
+});
+
 it('keeps unrelated tool errors and explicit safety guidance separate from unsupported tool calls', async () => {
   const i18n = createInstance();
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
