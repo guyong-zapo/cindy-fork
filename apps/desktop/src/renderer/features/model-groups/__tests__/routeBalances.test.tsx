@@ -569,6 +569,48 @@ describe('local single-account graph display', () => {
     expect(traversal.related(routeId).nodes.has(source.id)).toBe(true);
   });
 
+  it.each([
+    [0.25, 0, 0],
+    [0, 0.25, 0],
+    [0.375, 0.125, 0.125],
+    [0.125, 0.375, 0.125],
+    [0.75, 0.625, 0.625],
+    [0.625, 0.75, 0.625],
+    [0.125, 0.75, 0.125],
+    [0.75, 0.125, 0.125],
+  ])('keeps the minimum on a referenced route for one login with %s and %s left', (here, there, expected) => {
+    const providerId = 'acp-plugin:antigravity:agy';
+    const model = 'gemini-3-flash';
+    const device = 'demo-mac';
+    const first = { agentKind: 'acp', providerId, model } as const;
+    const second = { ...first, agentDeviceId: device, model: 'google/' + model };
+    const owner = { id: 'auto:antigravity', name: 'Google Gemini', strategy: 'expiring', auto: true,
+      sources: [{ providerId }, { providerId, agentDeviceId: device }] } satisfies ModelGroupSourceRoute;
+    const child = { ...route, id: 'flash', name: 'Gemini Flash', candidates: [first, second],
+      parent: { id: owner.id, name: owner.name, model } };
+    const now = Date.now();
+    const reading = (id: string, modelId: string, left: number) => account(id, 0, HOUR, {
+      accountKey: 'plugin:agy:shared', usage: { plugin: { updatedAt: now, windows: [
+        { label: 'Gemini · weekly', models: [modelId], remainingPercent: left, windowMinutes: 10_080, resetsAt: now + HOUR * 1000 },
+      ] } },
+    });
+    const localAccount = reading('here', model, here);
+    const extra = { ...reading('extra', model, 50), accountKey: 'plugin:agy:extra' };
+    for (const localAccounts of [[localAccount], [localAccount, extra]]) {
+      const graph = buildRelationGraph({
+        ...input(localReading()),
+        userRoutes: [{ ...route, candidates: [{ ...first, merged: { id: owner.id, model } }] }],
+        providerRoutes: [{ route: owner, children: [child] }],
+        pools: new Map([[providerId, pool(providerId, ...localAccounts)]]),
+        remotePools: new Map([[device + '\u0000' + providerId, pool(providerId, reading('there', second.model, there))]]),
+      });
+      const ref = graph.groups[0]!.sources.find(node => node.merged?.id === owner.id)!;
+      const leaf = graph.accounts.find(node => node.verifiedAccountKey === 'plugin:agy:shared')!;
+      const traversal = createRelationGraphTraversal(graph.edges, graphNodes(graph));
+      expect(traversal.accountLeft(ref.id).get(leaf.id)).toBe(expected);
+    }
+  });
+
   it('passes model-scoped values through references whose subgraph has no accounts column', () => {
     const base = input(localReading());
     const owner = { id: 'local-owner', name: 'Local owner', strategy: 'weighted', sources: [local] } satisfies ModelGroupSourceRoute;

@@ -368,6 +368,12 @@ function accountDisplayPercent(left: number, member?: WeightedQuotaMemberResult)
   return member?.usableNowPercent === left ? raw : left;
 }
 
+function sourceDisplayPercent(node: MapNode): number | null {
+  const left = node.subscriptionQuota?.left ?? node.left ?? null;
+  const members = node.poolSummary?.members;
+  return left != null && members?.length === 1 ? accountDisplayPercent(left, members[0]) : left;
+}
+
 type ScopedAccountBalance = { left: number | null; exhausted?: boolean };
 
 function scopedAccountBalance(
@@ -2302,7 +2308,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
           const sourceBalances = new Map<string, ScopedAccountBalance>();
           for (const sourceNode of sub.groups.flatMap((group) => group.sources)) {
             sourceBalances.set(sourceNode.id, {
-              left: sourceNode.subscriptionQuota?.left ?? sourceNode.left ?? null,
+              left: sourceDisplayPercent(sourceNode),
               exhausted: sourceNode.subscriptionQuota?.exhausted,
             });
             if (!sourceNode.scopedLeft) continue;
@@ -2571,7 +2577,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
       if (devices) cell.detail = deviceDetail(devices);
       else if (showDevice && !cell.detail) cell.detail = t('providerGroup.member.local');
       const quota = paused ? undefined : accountEdgeUnavailable(account, providerId, providerLabel, undefined, scopeForNode(node));
-      const left = node.subscriptionQuota?.left ?? node.left;
+      const left = sourceDisplayPercent(node);
       node.scopedLeft = left == null ? {} : { [cell.id]: left };
       if (node.subscriptionQuota) node.scopedExhausted = { [cell.id]: node.subscriptionQuota.exhausted };
       localSourceAccounts.set(node.id, cell);
@@ -2598,7 +2604,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
       if (node.kind === 'account' && node.left != null && node.poolSummary?.members.length === 1) {
         node.left = accountDisplayPercent(node.left, node.poolSummary.members[0]);
       }
-      if (!node.scopedLeft) continue;
+      if (!node.scopedLeft || referenceSourceBalances.has(node)) continue;
       for (const member of node.poolSummary?.members ?? []) {
         const left = node.scopedLeft[member.id];
         if (left != null) node.scopedLeft[member.id] = accountDisplayPercent(left, member);
