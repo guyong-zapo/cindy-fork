@@ -24,6 +24,7 @@ import { isOpenAiSubscriptionProvider } from '@cindy/model-providers';
 import { isGeminiModel, recognizedModelFamily } from '@cindy/model-providers/model-identity';
 import {
   computeWeightedQuotaPool,
+  extractAccountQuotaState,
   isShortQuotaWindow,
   isSinglePluginQuotaPool,
   memberRecoveryTargetPercent,
@@ -815,16 +816,21 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
       return { drawn: true, read };
     };
     const tightestModelOf = (
+      providerId: string,
       account: SubscriptionAccountView,
       models: readonly PluginQuotaModelRef[],
       options?: { knownMultiPool?: boolean; geminiFallback?: boolean },
     ) => {
       const matchOptions = matchOptionsFor(Boolean(options?.knownMultiPool));
       const pickFrom = (list: readonly PluginQuotaModelRef[]) => {
-        let tightest: { model: PluginQuotaModelRef; left: number } | null = null;
+        let tightest: { model: PluginQuotaModelRef; left: number; raw: number } | null = null;
         for (const model of list) {
           const left = accountLeftPercent(account, t, now, model, matchOptions);
-          if (left !== null && (!tightest || left < tightest.left)) tightest = { model, left };
+          if (left === null || (tightest && left > tightest.left)) continue;
+          const raw = list.length > 1 && left <= 1
+            ? extractAccountQuotaState({ family: accountFamilyOf(providerId, account), usage: account.usage, model }, now)?.usableNowPercent ?? left
+            : left;
+          if (!tightest || left < tightest.left || raw < tightest.raw) tightest = { model, left, raw };
         }
         return tightest;
       };
@@ -1287,7 +1293,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
         return (pool?.accounts ?? []).flatMap((account, index) => {
           if (isUnusedDefaultAccount(account) || account.paused || account.apiKey
             || account.status === 'signed-out' || account.status === 'unavailable') return [];
-          const reading = tightestModelOf(account, models);
+          const reading = tightestModelOf(providerId, account, models);
           const reset = reading?.left === 0 ? accountQuotaExhaustedResetMs(account, { nowMs: now, models, allowLocalCredits: false }) : null;
           display.push({
             deviceId, providerId, account, index, left: reading?.left ?? null, model: reading?.model ?? models[0] ?? { id: null },
@@ -1881,7 +1887,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
       const knownMultiPool = isAntigravitySource(candidate, providerLabel);
       const matchOptions = matchOptionsFor(knownMultiPool);
       const model = node.quotaModels?.length
-        ? tightestModelOf(only, node.quotaModels, { knownMultiPool, geminiFallback: node.geminiScope })?.model ?? node.quotaModels[0]!
+        ? tightestModelOf(candidate.providerId, only, node.quotaModels, { knownMultiPool, geminiFallback: node.geminiScope })?.model ?? node.quotaModels[0]!
         : !node.provider
           ? { id: candidate.model, displayName: namesOf(candidate).modelName }
           : scopedModel
@@ -1999,7 +2005,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
             const name = account.label?.trim() || account.identity || t('providerGroup.member.accountFallback', { index: index + 1 });
             const key = nodeId('account', (account.accountKey ? sameLogin.get(account.accountKey)?.key : undefined)
               ?? `${candidate.agentDeviceId}\u0000${candidate.providerId}\u0000${account.id}`);
-            const tightest = tightestModelOf(account, models, { knownMultiPool, geminiFallback: node.geminiScope });
+            const tightest = tightestModelOf(candidate.providerId, account, models, { knownMultiPool, geminiFallback: node.geminiScope });
             const left = tightest?.left ?? null;
             const resetModels = tightest ? [tightest.model, ...models] : models;
             const soon = account.paused
@@ -2069,7 +2075,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
         .flatMap((account, index) => {
           if (picked ? !picked.has(account.id) : candidate.accountId && account.id !== candidate.accountId) return [];
           const name = account.label?.trim() || account.identity || t('providerGroup.member.accountFallback', { index: index + 1 });
-          const tightest = tightestModelOf(account, models, { knownMultiPool, geminiFallback: node.geminiScope });
+          const tightest = tightestModelOf(candidate.providerId, account, models, { knownMultiPool, geminiFallback: node.geminiScope });
           const left = tightest?.left ?? null;
           const resetModels = tightest ? [tightest.model, ...models] : models;
           const soon = account.paused
@@ -2189,7 +2195,7 @@ export function buildRelationGraph(input: RelationGraphInput): RelationGraphResu
           if (picked && !picked.has(account.id)) return [];
           const name = account.label?.trim() || account.identity || t('providerGroup.member.accountFallback', { index: index + 1 });
           const geminiModels = geminiModelsFromWindows(account.usage?.plugin?.windows);
-          const tightest = tightestModelOf(account, geminiModels, { knownMultiPool: true });
+          const tightest = tightestModelOf(item.providerId, account, geminiModels, { knownMultiPool: true });
           const left = tightest?.left ?? null;
           const soon = account.paused
             ? null

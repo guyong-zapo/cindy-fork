@@ -1774,6 +1774,30 @@ it.each([
   });
 });
 
+it('selects the lowest unrounded Gemini window regardless of model order', () => {
+  const providerId = 'acp-plugin:antigravity:agy';
+  const now = Date.now();
+  const readings = (id: string, first: number, second: number) => account(id, 0, HOUR, {
+    usage: { plugin: { updatedAt: now, windows: [first, second].map((remainingPercent, index) => ({
+      label: 'Gemini · weekly', windowMinutes: 10_080, resetsAt: now + HOUR * 1000,
+      models: [index === 0 ? 'gemini-4-neon' : 'gemini-3-flash'], remainingPercent,
+    })) } },
+  });
+  const accounts = [readings('first', 0.25, 0), readings('last', 0, 0.25), readings('positive', 0.75, 0.625)];
+  const graph = buildRelationGraph({
+    userRoutes: [], providerRoutes: [], standalone: [{ providerId, name: 'Google Gemini' }],
+    pools: new Map([[providerId, { providerId, configured: true, strategy: 'expiring', accounts }]]),
+    remotePools: new Map(), shareQuota: new Map(), providerGroups: {}, providerName: () => 'Google Gemini',
+    providerIcon: () => null, payAsYouGo: () => false, decisions: [], liveQuota: new Map(), liveNames: new Map(),
+    onOpenRoute: () => {}, providerOpener: null,
+    namesOf: () => ({ provider: undefined, modelName: 'Gemini', sourceName: 'Gemini', sourceLabel: 'Gemini', known: true, connected: true }),
+    t, locale: 'en',
+  });
+  const route = graph.groups.find(group => group.key === 'provider')!.routes[0]!;
+  expect(accounts.map(row => route.scopedLeft?.['account:' + providerId + '\u0000' + row.id])).toEqual([0, 0, 0.625]);
+  expect(route.usageCard?.windows.map(row => row.window.utilization)).toEqual([100, 100, 99.375]);
+});
+
 it('scopes Google Gemini smart provider balances, recovery waves, probes, and hover account percentages to Gemini instead of exhausted Claude and GPT', () => {
   const agyProviderId = 'acp-plugin:_root__cindy-antigravity-acp:agy';
   const now = Date.now();
