@@ -1,4 +1,4 @@
-import { readProviderAccountLimitCode } from '@cindy/maker-shared/error-redaction';
+import { readProviderBillingCode } from '@cindy/maker-shared/error-redaction';
 import type { TFunction } from 'i18next';
 import { providerLimitFromMessage as sharedProviderLimit } from '../../shared/providerErrors';
 
@@ -29,8 +29,11 @@ export function providerLimitFromMessage(message: string): ReturnType<typeof sha
       return limit === 'RATE_LIMITED' ? undefined : limit;
     }
     if (limit === 'RATE_LIMITED' || (error.type !== 'rate_limit_error' && error.type !== 'rate_limit_exceeded')) return limit;
-    const code = readProviderAccountLimitCode(429, body);
-    return code && code !== 'rate_limit_exceeded' ? limit : 'RATE_LIMITED';
+    const billingCode = readProviderBillingCode(429, body)
+      ?? (error !== response && typeof response.code === 'string'
+        ? readProviderBillingCode(429, JSON.stringify({ code: response.code }))
+        : undefined);
+    return billingCode ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED';
   } catch {
     return limit;
   }

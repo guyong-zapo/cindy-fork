@@ -95,6 +95,8 @@ describe('ErrorBanner & ErrorMessageCard provider attribution + explain popover'
   it.each([
     { code: 402, error: { code: 'rate_limit_exceeded' } },
     { error: { code: '402', type: 'rate_limit_error' } },
+    { code: 'budget_exceeded', error: { type: 'rate_limit_error' } },
+    { code: 'insufficient_quota', error: { type: 'rate_limit_exceeded' } },
   ])('keeps the gateway balance action and saved quota notice for payment errors: %j', async (response) => {
     const i18n = await createZhI18n();
     const message = JSON.stringify(response);

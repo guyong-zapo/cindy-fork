@@ -3,12 +3,22 @@ import { describe, expect, it } from 'vitest';
 import { isQuotaExhaustedErrorMessage, providerLimitFromMessage } from '@/utils/quotaError';
 
 describe('providerLimitFromMessage', () => {
+  it.each(['insufficient_quota', 'budget_exceeded', 'credit_balance_exhausted', 'project_spend_limit_exceeded'])(
+    'keeps the explicit billing code %s ahead of a throttle type at either level', code => {
+      const throttle = { type: 'rate_limit_error' };
+      expect(providerLimitFromMessage(JSON.stringify({ code, error: throttle }))).toBe('QUOTA_EXCEEDED');
+      expect(providerLimitFromMessage('HTTP 429: ' + JSON.stringify({ error: { code, ...throttle } }))).toBe('QUOTA_EXCEEDED');
+    },
+  );
+
   it.each([
     'HTTP 429: {"type":"rate_limit_error"}',
     'OpenAI API error (429): {"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}',
     'API Error: Request rejected (429) · {"error":{"type":"rate_limit_error"}}',
     '{"error":{"type":"rate_limit_exceeded"}}',
     JSON.stringify({ code: 429, error: { type: 'rate_limit_error' } }),
+    JSON.stringify({ code: 'vendor_warning', error: { type: 'rate_limit_error' } }),
+    JSON.stringify({ code: 'budget_exceeded', error: { code: 'rate_limit_exceeded', type: 'insufficient_quota' } }),
     JSON.stringify({ error: { code: '429', type: 'rate_limit_error' } }),
     JSON.stringify({ code: 10240, error: { code: 'rate_limit_exceeded' } }),
     '429: {"error":{"code":"rate_limit_exceeded"}} (rate-limit-retry 1/2) (HTTP 429)',
