@@ -27,7 +27,17 @@ describe('providerLimitFromMessage', () => {
     expect(providerLimitFromMessage(codexError(JSON.stringify(upstream)))).toBe('QUOTA_EXCEEDED');
   });
 
+  it.each(['ExceededBudget', 'budget_exceeded'])('preserves the structured gateway receipt %s in both bridge formats', error => {
+    const receipt = JSON.stringify({ error, spend: 12, budget: 10 });
+    expect(providerLimitFromMessage(codexError(receipt))).toBe('QUOTA_EXCEEDED');
+    expect(providerLimitFromMessage(bridgeError(receipt))).toBe('QUOTA_EXCEEDED');
+  });
+
   it.each([
+    codexError(JSON.stringify({ error: 'Too Many Requests', spend: 12, budget: 10 })),
+    codexError(JSON.stringify({ error: 'unrelated ExceededBudget message' })),
+    bridgeError(JSON.stringify({ message: 'ExceededBudget' })),
+    bridgeError(JSON.stringify({ code: 'rate_limit_exceeded', error: 'budget_exceeded' })),
     codexError(JSON.stringify({ error: { code: 'rate_limit_exceeded' } })),
     codexError('budget_exceeded'),
     codexError('{"error":{"code":"budget_exceeded"'),

@@ -23,7 +23,11 @@ function responsesBridgeLimitCode(response: ProviderResponse) {
   const upstream = response.error.message;
   if (typeof upstream !== 'string' || !upstream.trimStart().startsWith('{')) return;
   try {
-    return responseLimitCode(JSON.parse(upstream), upstream);
+    const receipt = JSON.parse(upstream);
+    const code = responseLimitCode(receipt, upstream);
+    if (code || typeof receipt.error !== 'string') return code;
+    if (receipt.error === 'ExceededBudget') return 'budget_exceeded';
+    return readProviderAccountLimitCode(429, JSON.stringify({ code: receipt.error }));
   } catch {
     return undefined;
   }

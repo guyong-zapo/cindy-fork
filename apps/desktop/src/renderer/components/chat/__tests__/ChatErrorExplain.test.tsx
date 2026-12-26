@@ -101,6 +101,13 @@ describe('ErrorBanner & ErrorMessageCard provider attribution + explain popover'
       error: {
         code: 'upstream_error',
         type: 'rate_limit_error',
+        message: JSON.stringify({ error: 'ExceededBudget', spend: 12, budget: 10 }),
+      },
+    },
+    {
+      error: {
+        code: 'upstream_error',
+        type: 'rate_limit_error',
         message: JSON.stringify({ error: { code: 'project_spend_limit_exceeded' } }),
       },
     },
