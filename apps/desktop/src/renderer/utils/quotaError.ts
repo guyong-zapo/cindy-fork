@@ -1,10 +1,31 @@
-import { readProviderBillingCode } from '@cindy/maker-shared/error-redaction';
+import { readProviderAccountLimitCode } from '@cindy/maker-shared/error-redaction';
 import type { TFunction } from 'i18next';
 import { providerLimitFromMessage as sharedProviderLimit } from '../../shared/providerErrors';
 
 export { isQuotaExhaustedErrorMessage } from '../../shared/providerErrors';
 
 const RATE_LIMIT_PREFIX = /^(?:(?:HTTP\s+)?429(?:\s+Too Many Requests)?|(?:[\w.-]+ )?API error \(429\)|API error: (?:Request rejected \(429\)|429))\s*[:·]?$/i;
+
+type ProviderError = { type?: unknown; status?: unknown; code?: unknown; message?: unknown };
+type ProviderResponse = ProviderError & { error?: ProviderError };
+
+function responseLimitCode(response: ProviderResponse, body: string) {
+  return readProviderAccountLimitCode(429, body)
+    ?? (response.error && typeof response.code === 'string'
+      ? readProviderAccountLimitCode(429, JSON.stringify({ code: response.code }))
+      : undefined);
+}
+
+function responsesBridgeLimitCode(response: ProviderResponse) {
+  if (response.type !== 'error' || response.error?.type !== 'rate_limit_error') return;
+  const upstream = response.error.message;
+  if (typeof upstream !== 'string' || !upstream.trimStart().startsWith('{')) return;
+  try {
+    return responseLimitCode(JSON.parse(upstream), upstream);
+  } catch {
+    return undefined;
+  }
+}
 
 function isOtherHttpCode(code: unknown): boolean {
   if (typeof code !== 'number' && typeof code !== 'string') return false;
@@ -21,19 +42,15 @@ export function providerLimitFromMessage(message: string): ReturnType<typeof sha
   if (prefix && !RATE_LIMIT_PREFIX.test(prefix)) return limit;
   const body = message.slice(start);
   try {
-    type ProviderError = { type?: unknown; status?: unknown; code?: unknown };
-    const response = JSON.parse(body) as ProviderError & { error?: ProviderError };
+    const response = JSON.parse(body) as ProviderResponse;
     const error = response.error ?? response;
     if ([response.status, error.status].some(status => status != null && status !== 429 && status !== '429')
       || isOtherHttpCode(response.code) || isOtherHttpCode(error.code)) {
       return limit === 'RATE_LIMITED' ? undefined : limit;
     }
     if (limit === 'RATE_LIMITED' || (error.type !== 'rate_limit_error' && error.type !== 'rate_limit_exceeded')) return limit;
-    const billingCode = readProviderBillingCode(429, body)
-      ?? (error !== response && typeof response.code === 'string'
-        ? readProviderBillingCode(429, JSON.stringify({ code: response.code }))
-        : undefined);
-    return billingCode ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED';
+    const code = responseLimitCode(response, body) ?? responsesBridgeLimitCode(response);
+    return code && code !== 'rate_limit_exceeded' ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED';
   } catch {
     return limit;
   }

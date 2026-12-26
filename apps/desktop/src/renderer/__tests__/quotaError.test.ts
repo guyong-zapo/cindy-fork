@@ -3,6 +3,29 @@ import { describe, expect, it } from 'vitest';
 import { isQuotaExhaustedErrorMessage, providerLimitFromMessage } from '@/utils/quotaError';
 
 describe('providerLimitFromMessage', () => {
+  const bridgeError = (message: string) => 'API Error: 429 ' + JSON.stringify({
+    type: 'error',
+    error: { type: 'rate_limit_error', message },
+  });
+
+  it.each([
+    { error: { code: 'credit_balance_exhausted' } },
+    { error: { type: 'insufficient_quota' } },
+    { code: 'organization_spend_limit_exceeded', error: { message: 'Credit unavailable' } },
+  ])('preserves a structured billing signal inside a Responses bridge error: %j', upstream => {
+    expect(providerLimitFromMessage(bridgeError(JSON.stringify(upstream)))).toBe('QUOTA_EXCEEDED');
+  });
+
+  it.each([
+    bridgeError(JSON.stringify({ error: { code: 'rate_limit_exceeded', type: 'insufficient_quota' } })),
+    bridgeError(JSON.stringify({ metadata: { code: 'budget_exceeded' } })),
+    bridgeError('Request quota exceeded for this minute'),
+    bridgeError('{"error":{"code":"insufficient_quota"'),
+    JSON.stringify({ error: { type: 'rate_limit_error', message: JSON.stringify({ code: 'budget_exceeded' }) } }),
+  ])('does not use incidental message text as a billing code: %s', message => {
+    expect(providerLimitFromMessage(message)).toBe('RATE_LIMITED');
+  });
+
   it.each(['insufficient_quota', 'budget_exceeded', 'credit_balance_exhausted', 'project_spend_limit_exceeded'])(
     'keeps the explicit billing code %s ahead of a throttle type at either level', code => {
       const throttle = { type: 'rate_limit_error' };
