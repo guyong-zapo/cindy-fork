@@ -10,6 +10,8 @@ export default {
     'remote-model-window': { about: 'A blocked remote switch explains stale metadata and how to recover', viewport: { width: 360, height: 440 } },
     'claude-login': { about: 'Claude session sign-in recovery in the live banner', viewport: { width: 560, height: 210 } },
     'claude-login-history': { about: 'Claude session sign-in guidance after reopening a task', viewport: { width: 320, height: 260 } },
+    'tools-unsupported': { about: 'An unsupported tool call offers model selection without resending', viewport: { width: 560, height: 240 } },
+    'tools-unsupported-history': { about: 'A read-only past failure explains model tool support at 320 px', viewport: { width: 320, height: 300 } },
     'safety-refusal': { about: 'Provider safety refusal offers Switch model & retry and smart-route switch without same-model Retry', viewport: { width: 640, height: 300 } },
     'safety-refusal-switched': { about: 'Provider safety refusal unlocks Retry after manually switching to another model', viewport: { width: 640, height: 240 } },
     'plugin-resume-timeout': { about: 'A cold ACP resume timeout lets the user retry the retained message' },
@@ -41,6 +43,19 @@ export default {
   async check(page, ui) {
     if (ui.case.startsWith('claude-login')) {
       assert.ok(await page.getByText(await ui.t('chat.errorBanner.claudeSessionLoginMismatch'), { exact: true }).isVisible());
+      assert.equal(await page.locator('[data-retry-count]').getAttribute('data-retry-count'), '0');
+      return;
+    }
+    if (ui.case === 'tools-unsupported' || ui.case === 'tools-unsupported-history') {
+      assert.ok(await page.getByText(await ui.t('chat.errorBanner.modelToolsUnsupported'), { exact: true }).isVisible());
+      assert.equal(await page.getByRole('button', { name: await ui.t('chat.errorBanner.retry'), exact: true }).count(), 0);
+      const choose = page.getByRole('button', { name: await ui.t('chat.errorBanner.chooseAnotherModel'), exact: true });
+      if (ui.case === 'tools-unsupported') {
+        await choose.click();
+        assert.equal(await page.locator('[data-choose-count]').getAttribute('data-choose-count'), '1');
+      } else {
+        assert.equal(await choose.count(), 0);
+      }
       assert.equal(await page.locator('[data-retry-count]').getAttribute('data-retry-count'), '0');
       return;
     }

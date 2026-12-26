@@ -321,6 +321,58 @@ it.each([
 });
 
 it.each([
+  [undefined, { message: 'local/vision-lite:v3 does not support tools' }],
+  ['turn-failed', { error: { message: 'Model vision-small does not support tools.' } }],
+] as const)('explains unsupported tool calls in live and historical replies with reason %s', async (reason, payload) => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const error = `400: ${JSON.stringify(payload)}`;
+  const choose = vi.fn();
+  const retry = vi.fn();
+  const view = (history: boolean, onReselectFailedModel?: () => void) => <I18nextProvider i18n={i18n}>
+    {history
+      ? <ErrorMessageCard message={error} reason={reason} onReselectFailedModel={onReselectFailedModel} onRetry={retry} />
+      : <ErrorBanner error={error} errorReason={reason} agentKind="pi" retryText="original" onRetry={retry} onReselectFailedModel={onReselectFailedModel} />}
+  </I18nextProvider>;
+  const { rerender } = render(view(false, choose));
+  const picker = () => screen.queryByRole('button', { name: zhCN.chat.errorBanner.chooseAnotherModel });
+  for (const history of [false, true]) {
+    rerender(view(history, choose));
+    expect(screen.getByText(zhCN.chat.errorBanner.modelToolsUnsupported)).toBeTruthy();
+    expect(screen.queryByTitle(zhCN.chat.errorBanner.retryTitle)).toBeNull();
+    fireEvent.click(picker()!);
+    rerender(view(history));
+    expect(screen.getByText(zhCN.chat.errorBanner.modelToolsUnsupported)).toBeTruthy();
+    expect(picker()).toBeNull();
+    expect(screen.queryByTitle(zhCN.chat.errorBanner.retryTitle)).toBeNull();
+  }
+  expect(choose).toHaveBeenCalledTimes(2);
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('keeps unrelated tool errors and explicit safety guidance separate from unsupported tool calls', async () => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } } });
+  const choose = vi.fn();
+  const view = (error: string, reason?: string) => <I18nextProvider i18n={i18n}>
+    <ErrorBanner error={error} errorReason={reason} agentKind="pi" onRetry={vi.fn()} onReselectFailedModel={choose} />
+  </I18nextProvider>;
+  const unsupported = JSON.stringify({ message: 'vision-lite does not support tools' });
+  const { rerender } = render(view(`400: ${unsupported}`, 'provider-safety-refusal'));
+  expect(screen.getByText(zhCN.chat.errorBanner.providerSafetyRefusal)).toBeTruthy();
+  for (const error of [
+    `500: ${unsupported}`, `Received 400: ${unsupported}`,
+    '400: {"message":"vision-lite does not support parallel tool calls"}',
+    '400: {"message":"invalid tool schema","input":"vision-lite does not support tools"}',
+    '400: {"message":"vision-lite does not support tools with streaming"}',
+  ]) {
+    rerender(view(error));
+    expect(screen.queryByText(zhCN.chat.errorBanner.modelToolsUnsupported)).toBeNull();
+    expect(screen.queryByRole('button', { name: zhCN.chat.errorBanner.chooseAnotherModel })).toBeNull();
+  }
+});
+
+it.each([
   'MODEL_WINDOW_TARGET_CONTEXT_UNKNOWN', 'MODEL_CONTEXT_USAGE_UNKNOWN',
 ] as const)('offers model selection and localized guidance for %s', async code => {
   const i18n = createInstance();

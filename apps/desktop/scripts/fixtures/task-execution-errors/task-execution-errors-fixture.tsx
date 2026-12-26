@@ -33,6 +33,8 @@ const boundEngine: PluginEngineView = {
 };
 const pluginSignInError = 'LAZY_CREATE_FAILED: The agent needs you to sign in before it can start a session';
 
+const unsupportedTools = `400: ${JSON.stringify({ message: 'demo/vision:v2 does not support tools' })}`;
+
 function Fixture({ kind }: { kind: string }) {
   const [count, setCount] = useState(0);
   const [retryCount, setRetryCount] = useState(0);
@@ -50,7 +52,13 @@ function Fixture({ kind }: { kind: string }) {
       data-choose-count={chooseCount}
       data-switch-model-count={switchModelCount}
     >
-      {kind === 'safety-refusal' || kind === 'safety-refusal-switched' ? (
+      {kind === 'tools-unsupported' ? (
+        <ErrorBanner error={unsupportedTools} errorReason="turn-failed" agentKind="pi"
+          retryText="Continue the task" onRetry={() => setRetryCount(value => value + 1)}
+          onReselectFailedModel={() => setChooseCount(value => value + 1)} />
+      ) : kind === 'tools-unsupported-history' ? (
+        <ErrorMessageCard message={unsupportedTools} />
+      ) : kind === 'safety-refusal' || kind === 'safety-refusal-switched' ? (
         <ErrorBanner
           error={safetyRefusalError}
           errorReason="provider-safety-refusal"
